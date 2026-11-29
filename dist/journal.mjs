@@ -218,6 +218,17 @@ export function trialSummary(s,trialId=activeTrial(s)?.id,asOf=today()){
   const totalDays=to<from?0:Math.round((new Date(to+'T12:00:00')-new Date(from+'T12:00:00'))/86400000)+1;
   return {trial:t,from,to,list,actual,complete,partial,days,totalDays,planned:plannedDates(t,asOf)};
 }
+function sessionSleepSummary(s,f){
+  const day=entry(s,'daily:'+f.date)?.fields||{};
+  const records=[day.healthConnectSleep,day.samsungSleep,day.healthConnectSleepParts].filter(Boolean);
+  let result='前一晚睡眠：待同步';
+  if(records.length>1)result='前一晚睡眠：多份来源待核对';
+  if(records.length===1){
+    const record=Array.isArray(records[0])?summarizeSleepParts(records[0]):records[0];
+    result=Number.isFinite(record.actualMinutes)?'设备估计睡眠 '+Math.round(record.actualMinutes)+' 分钟':'设备估计睡眠：阶段不完整';
+  }
+  return f.sleepHours==null?result:result+'；历史手填 '+f.sleepHours+' 小时';
+}
 export function trialMarkdown(s,trialId=activeTrial(s)?.id,asOf=today()){
   const q=trialSummary(s,trialId,asOf),t=q.trial,strength=isStrength(t);
   if(strength&&q.totalDays===0)throw Error('所选日期早于阶段开始，请选择开始后的日期，或切换到原试行阶段');
@@ -241,7 +252,7 @@ export function trialMarkdown(s,trialId=activeTrial(s)?.id,asOf=today()){
   }
   if(!groups.size)out+='尚无实际动作数据。\n';
   out+='\n## 按日期的原始记录\n\n';
-  for(const se of q.list){const f=se.fields;out+=`### ${f.date}｜${f.workout?f.workout+' · ':''}训练场次 ${se.id}\n\n- 状态：${label('status',f.status)}；实际时间${f.time||'未填写'}；正课${number(sessionMinutes(f))}分钟；训练前睡眠${number(f.sleepHours)}小时。\n- 疼痛：${label('pain',f.pain)}；位置／说明：${f.painNotes||'未填写'}。\n- 结束或未完成原因：${f.reason||'未填写'}。\n- 训练感受：${f.notes||'未填写'}。\n- 恢复反馈日期：${f.recoveryDate||'未填写'}；${label('recovery',f.recoveryStatus)}；${f.recoveryNotes||'未填写'}。\n- 保存时间：${se.updated}。\n`;
+  for(const se of q.list){const f=se.fields;out+=`### ${f.date}｜${f.workout?f.workout+' · ':''}训练场次 ${se.id}\n\n- 状态：${label('status',f.status)}；实际时间${f.time||'未填写'}；正课${number(sessionMinutes(f))}分钟；${sessionSleepSummary(s,f)}。\n- 疼痛：${label('pain',f.pain)}；位置／说明：${f.painNotes||'未填写'}。\n- 结束或未完成原因：${f.reason||'未填写'}。\n- 训练感受：${f.notes||'未填写'}。\n- 恢复反馈日期：${f.recoveryDate||'未填写'}；${label('recovery',f.recoveryStatus)}；${f.recoveryNotes||'未填写'}。\n- 保存时间：${se.updated}。\n`;
     for(const {plan,log}of sessionExercises(s,se)){out+=`- ${plan.name}：${label('exerciseStatus',exerciseOutcome(plan,log?.fields))}；${log?.fields.notes||'无补充'}；当时目标${plan.sets}组×${plan.min}–${plan.max}次${plan.sides?'／侧':''}。\n`;}
     out+='\n';
   }

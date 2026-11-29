@@ -21,7 +21,7 @@ function Run([string]$Exe,[string[]]$Arguments){
 }
 Run "$tools/aapt2.exe" @('link','-o',"$out/base.apk",'--manifest',"$PSScriptRoot/AndroidManifest.xml",'-I',$platform)
 Run "$Jdk/bin/javac.exe" @('-encoding','UTF-8','--release','17','-classpath',$platform,'-d',"$out/classes",
-  "$PSScriptRoot/MainActivity.java","$PSScriptRoot/Envelope.java",$buildOrigin)
+  "$PSScriptRoot/MainActivity.java","$PSScriptRoot/Envelope.java","$PSScriptRoot/ActivityEnergy.java","$PSScriptRoot/ActivitySyncJob.java",$buildOrigin)
 Run "$Jdk/bin/jar.exe" @('cf',"$out/classes.jar",'-C',"$out/classes",'.')
 Run "$tools/d8.bat" @('--lib',$platform,'--min-api','34','--output',"$out/dex","$out/classes.jar")
 Copy-Item -LiteralPath "$out/base.apk" -Destination "$out/unsigned.apk" -Force

@@ -15,6 +15,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.OutcomeReceiver;
 import android.widget.Button;
+import android.widget.EditText;
+import android.text.InputType;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.time.Instant;
@@ -38,6 +40,7 @@ public final class MainActivity extends Activity {
   private final Set<Long> seenPages = new HashSet<>();
   private final JSONArray records = new JSONArray();
   private TextView status;
+  private EditText pairingInput;
   private String ticket, key;
   private LocalDate from, through;
   private TimeInstantRangeFilter range;
@@ -56,6 +59,41 @@ public final class MainActivity extends Activity {
     open.setText("打开训练卡");
     open.setOnClickListener(v -> openChrome(BuildOrigin.URL + "/"));
     view.addView(open);
+    Button checkEnergy = new Button(this);
+    checkEnergy.setText("查看已同步的活动消耗");
+    checkEnergy.setOnClickListener(v -> {
+      if (checkSelfPermission(ActivityEnergy.READ) == PackageManager.PERMISSION_GRANTED) showActivityEnergy();
+      else requestPermissions(new String[]{ActivityEnergy.READ}, 2);
+    });
+    view.addView(checkEnergy);
+    pairingInput = new EditText(this);
+    pairingInput.setHint("训练卡活动消耗配对码");
+    pairingInput.setSingleLine();
+    pairingInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    view.addView(pairingInput);
+    Button pair = new Button(this);
+    pair.setText("连接活动消耗自动同步");
+    pair.setOnClickListener(v -> {
+      String token = pairingInput.getText().toString().trim();
+      if (!token.matches("ae_[A-Za-z0-9_-]{43}")) {
+        status.setText("请先从训练卡的周复盘取得配对码，再粘贴到这里。");
+        return;
+      }
+      if (!ActivitySyncJob.preferences(this).edit().putString("pendingToken", token).commit()) {
+        status.setText("未能保存配对码，请重试。");
+        return;
+      }
+      pairActivityEnergy();
+    });
+    view.addView(pair);
+    Button disconnect = new Button(this);
+    disconnect.setText("停止此手机的活动消耗同步");
+    disconnect.setOnClickListener(v -> {
+      ActivitySyncJob.disconnect(this);
+      pairingInput.setText("");
+      status.setText("此手机已停止同步。可以在训练卡周复盘中解除配对。");
+    });
+    view.addView(disconnect);
     setContentView(view);
     status.setText("请在安卓 Chrome 的训练卡记录页点击「一键导入近 7 天睡眠」。");
 
@@ -77,9 +115,63 @@ public final class MainActivity extends Activity {
 
   @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] grants) {
     super.onRequestPermissionsResult(code, permissions, grants);
+    if (code == 2) {
+      if (checkSelfPermission(ActivityEnergy.READ) == PackageManager.PERMISSION_GRANTED) showActivityEnergy();
+      else status.setText("请在 Health Connect 中允许读取活动消耗。");
+      return;
+    }
+    if (code == 3 || code == 4) {
+      String permission = code == 3 ? ActivityEnergy.READ : ActivityEnergy.BACKGROUND;
+      if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) pairActivityEnergy();
+      else {
+        ActivitySyncJob.preferences(this).edit().remove("pendingToken").apply();
+        status.setText("请在 Health Connect 允许活动消耗与后台读取，然后重试配对。");
+      }
+      return;
+    }
     if (code != 1) return;
     if (checkSelfPermission(READ_SLEEP) == PackageManager.PERMISSION_GRANTED) begin();
     else finishWithError("permission");
+  }
+
+  private void showActivityEnergy() {
+    status.setText("正在读取 Health Sync 写入的活动消耗…");
+    ActivityEnergy.recent(this, System.currentTimeMillis(), days -> {
+      if (isDestroyed()) return;
+      StringBuilder result = new StringBuilder("Health Sync · 近 7 个完整日（北京时间）");
+      if (days.isEmpty()) result.append("\n没有活动消耗记录。");
+      days.forEach((day, kcal) -> result.append("\n").append(day).append("  ").append(Math.round(kcal)).append(" kcal"));
+      status.setText(result);
+    }, () -> {
+      if (!isDestroyed()) status.setText("读取活动消耗失败，请在 Health Connect 核对权限后重试。");
+    });
+  }
+
+  private void pairActivityEnergy() {
+    var settings = ActivitySyncJob.preferences(this);
+    String token = settings.getString("pendingToken", "");
+    if (token.isEmpty()) return;
+    if (checkSelfPermission(ActivityEnergy.READ) != PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[]{ActivityEnergy.READ}, 3);
+      return;
+    }
+    if (checkSelfPermission(ActivityEnergy.BACKGROUND) != PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[]{ActivityEnergy.BACKGROUND}, 4);
+      return;
+    }
+    if (!settings.edit().putString("token", token).commit() || !ActivitySyncJob.schedule(this)) {
+      status.setText("未能启用活动消耗自动同步，请重试。");
+      return;
+    }
+    settings.edit().remove("pendingToken").apply();
+    pairingInput.setText("");
+    status.setText("已安排同步。可在训练卡周复盘查看活动消耗和最近同步时间。");
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    if (checkSelfPermission(ActivityEnergy.READ) == PackageManager.PERMISSION_GRANTED &&
+        checkSelfPermission(ActivityEnergy.BACKGROUND) == PackageManager.PERMISSION_GRANTED) pairActivityEnergy();
   }
 
   private void begin() {
