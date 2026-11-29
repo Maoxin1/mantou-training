@@ -34,11 +34,12 @@ const server=createServer(async(req,res)=>{
   }catch(e){errors.push(e.message);json(500,{error:'fixture failure'});}
 });
 try{
-  for(const name of ['001-training-sync.sql','002-meal-photos.sql'])await db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  for(const name of ['001-training-sync.sql','002-meal-photos.sql','003-activity-energy.sql'])await db.exec(await readFile(new URL('../migrations/'+name,import.meta.url),'utf8'));
   server.listen(0,'127.0.0.1');await once(server,'listening');origin='http://127.0.0.1:'+server.address().port;
   process.env.AUTH_URL=origin+'/neondb/auth';process.env.DATABASE_URL='postgresql://fixture:synthetic@db.example.invalid/fixture';
   neonConfig.fetchEndpoint=()=>origin+'/__sql';
   handlers={'/api/sync':(await import('../api/sync.mjs')).default,'/api/meals':(await import('../api/meals.mjs')).default};
+  handlers['/api/activity-energy']=(await import('../api/activity-energy.mjs')).default;
   const sign=(user,{issuer=origin,audience=origin,expiry='10m',role='authenticated',banned=false}={})=>new SignJWT({email:user+'@example.invalid',role,banned}).setProtectedHeader({alg:'EdDSA',kid:jwk.kid}).setSubject(user).setIssuer(issuer).setAudience(audience).setIssuedAt().setExpirationTime(expiry).sign(privateKey);
   const tokens={[A]:await sign(A),[B]:await sign(B)};
   const call=async(user,path,{method='GET',body,token=tokens[user],account=user}={})=>{
@@ -70,6 +71,30 @@ try{
   const r=await Promise.all([1,2].map(()=>call(A,'/api/sync',{method:'PUT',body:{revision:1,state:sA}})));
   assert.deepEqual(r.map(x=>x.status).sort(),[200,409],'concurrent same-version writes: one commit, one conflict');
   assert.equal((await call(A,'/api/sync')).data.revision,2);assert.equal((await call(B,'/api/sync')).data.revision,1);
+  const energyPath='/api/activity-energy',sampledAt=Date.now()-1000;
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date(sampledAt-86400000));
+  const report=energyPath+'?from='+day+'&to='+day;
+  const device=(await call(A,energyPath,{method:'POST'})).data.token;
+  const reading=(time,kcal)=>({sampledAt:time,days:[{day,kcal}]});
+  const upload=(token,body)=>call(A,energyPath,{method:'PUT',token,body});
+  assert.equal((await upload(tokens[A],reading(sampledAt,300))).status,401,'website credential cannot upload as a device');
+  assert.equal((await upload(device,reading(sampledAt,300))).status,200);
+  assert.equal((await upload(device,reading(sampledAt,300))).status,200);
+  assert.equal((await upload(device,reading(sampledAt-100,100))).status,200,'late retries are safe');
+  const firstReading=(await call(A,report)).data;
+  assert.deepEqual(firstReading.days,[{day,kcal:300}]);
+  assert.match(firstReading.last_sync_at,/^\d{4}-\d{2}-\d{2}T.*Z$/);
+  assert.deepEqual((await call(B,report)).data.days,[]);
+  assert.equal((await call(B,report,{account:A})).status,401);
+  assert.equal((await call(A,report,{token:device})).status,401,'device credential cannot read the report');
+  assert.equal((await upload(device,reading(sampledAt+100,0))).status,200);
+  assert.deepEqual((await call(A,report)).data.days,[{day,kcal:0}]);
+  const replacement=(await call(A,energyPath,{method:'POST'})).data.token;
+  assert.equal((await upload(device,reading(sampledAt+101,1))).status,401);
+  assert.equal((await call(A,energyPath,{method:'DELETE'})).status,200);
+  assert.equal((await upload(replacement,reading(sampledAt+102,1))).status,401);
+  assert.deepEqual((await call(A,report)).data.days,[{day,kcal:0}]);
   assert.deepEqual(errors,[]);
   console.log('PASS T05-M05: signed A/B, actual handlers + PGlite SQL; own reads/writes, 35 identity rejection requests before SQL, photo/index/delete isolation, stale and concurrent revision conflicts. Not managed email authentication.');
+  console.log('PASS activity energy: account isolation, write-only pairing, stale/repeated samples, zero values, key rotation and revocation.');
 }finally{await new Promise(resolve=>server.close(resolve));await db.close();}
