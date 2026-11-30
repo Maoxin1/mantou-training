@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {loadAdvice,plateVariant,rodSetup} from '../dist/load-advice.mjs';
+import {loadAdvice,plateVariant} from '../dist/load-advice.mjs';
 import {STRENGTH_PLAN} from '../dist/strength-plan.mjs';
 import {blankRows,exerciseEntryId} from '../dist/journal.mjs';
 
@@ -20,8 +20,8 @@ test('starter distinguishes direct plates from handles, custom plans and unloade
   const {advice}=fixture();
   assert.deepEqual(advice().target,{load:'单只 1.25 kg',variant:plateVariant});
   const row=STRENGTH_PLAN.find(p=>p.id==='dbrow');
-  assert.equal(advice(undefined,row).target.load,rodSetup);
-  assert.equal(advice(3.2,row).target.load,rodSetup);
+  assert.equal(advice(undefined,row).target,null);
+  assert.equal(advice(3.2,row).target,null);
   assert.equal(advice(undefined,{...plan,load:'自选弹力带'}).target,null);
   for(const p of STRENGTH_PLAN.filter(p=>['push','split','deadbug'].includes(p.id)))assert.equal(advice(undefined,p).kind,'info');
 });
