@@ -11,8 +11,8 @@ export const matchingDumbbellPlates=[
 ];
 export const plateWeightPerDumbbell=plates=>2*plates.reduce((sum,kg)=>sum+kg,0);
 export const starts={
-  dbrow:'有稳固支撑时，单只短杆两端各装一片 1.25 kg。称整只重量后填写。',
-  rdl:'每只短杆两端各装一片 1.25 kg。单只重量含短杆和两个锁扣。',
+  dbrow:'有稳固支撑时，填写所用单只哑铃标重。',
+  rdl:'填写所用单只哑铃标重。',
   lateral:'每手直接握一片 1.25 kg，能稳握时试做。',
   rear:'每手约 0.5 kg，可用称过的水瓶。',
   push:'自重',split:'先用自重',deadbug:'自重'
@@ -74,12 +74,12 @@ export function loadAdvice(state,trial,plan,date,availableKg){
     let initial=null;
     if(plan.id==='lateral')initial=target(1.25,plateVariant);
     if(plan.id==='rear')initial=target(0.5,bottleVariant);
-    if(plan.id==='dbrow'||plan.id==='rdl')initial={variant:plan.variant,load:rodSetup};
+
     return message('start',starts[plan.id],initial);
   }
   if(last.pain)return message('check','近期记录有不适或恢复受影响。先核对当时的情况，本次暂缓调重。');
   if(last.ambiguous&&configured===null&&['待填写每只哑铃重量',rodSetup].includes(plan.load)){
-    return message('measure','旧记录写了「左右各」。请称上次实际使用的一只器械，装杆时包含杆和锁扣，在负重建议里确认一次。',availableKg>0&&Number.isFinite(availableKg)?target(availableKg,last.variant):null);
+    return message('measure','旧记录写了「左右各」。请填写上次使用的单只哑铃标重，在负重建议里确认一次。',availableKg>0&&Number.isFinite(availableKg)?target(availableKg,last.variant):null);
   }
   if(!last.same||(configured!==null?configured!==last.kg:!['待填写每只哑铃重量',rodSetup].includes(plan.load)))return message('hold','最近一次的重量、版本或目标与当前计划不一致。先按当前计划校准。');
   const note='最近一次每手 '+last.kg+' kg。';
