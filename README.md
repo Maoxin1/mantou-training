@@ -7,7 +7,7 @@
 
 原生 JavaScript，无前端框架。适配手机与平板，采用白灰界面和蓝色强调。
 
-在线使用：[mantou · 训练卡](https://mantou-training-offline.vercel.app/)。
+在线使用：[mantou · 训练卡](https://train.bymantou.com/)。
 
 当前源码版本见 [package.json](package.json) 的 `version` 字段；GitHub Release `v2.0.0` 是历史发行包。源码、部署与正式账号验收分别见[版本与验收入口](docs/releases.md)。
 
