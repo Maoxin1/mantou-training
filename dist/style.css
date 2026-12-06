@@ -144,3 +144,105 @@ header { height: auto; min-height: 68px; gap: 4px 12px; flex-wrap: wrap; }
 @media (min-width:760px) {
   .training-layout { grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; gap: 22px; }
 }
+
+/* Mantou family warm ink-paper & terracotta theme */
+:root {
+  color-scheme: light;
+  --ink: #201f1c;
+  --green: #a84e32;
+  --muted: #68615a;
+  --paper: #faf8f3;
+  --line: #dfd6c7;
+  --soft: #f2ece1;
+  --training-blue: #a84e32;
+  --training-ink: #201f1c;
+  --training-muted: #68615a;
+  --training-border: #dfd6c7;
+  --training-soft: #f5e8de;
+}
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+.brand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--ink);
+}
+.brand-wordmark {
+  display: block;
+  width: 82px;
+  height: auto;
+  transform: translateY(2px);
+}
+h1, h2, .training-hero h2 {
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+}
+.card, .training-disclosure, .review-metrics, .set-card, .review-preview, .conflict-preview {
+  background: #fffdf8;
+  border-color: var(--line);
+}
+.training-plan-details {
+  background: transparent;
+  border-color: transparent;
+}
+.training-hero.card {
+  background: var(--training-soft);
+  border-color: #e2c9b8;
+}
+.training-hero .training-primary, .btn {
+  background: #a84e32;
+  color: #fffdf8;
+}
+.training-hero .training-primary:hover, .btn:hover {
+  background: #8d4028;
+}
+.btn.secondary {
+  background: #f2ece1;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.training-resume { border-top-color: #e2c9b8; }
+.workout-picker, .review-date-picker > summary, .exercise-demo-actions a { color: #883d27; }
+.training-quick .journal-icon, .review-export .journal-icon, #sessionActions > summary .journal-icon:first-child, .review-metrics h3 .journal-icon { color: #a84e32; }
+.training-quick .btn, #dialogContent .review-export, .meal-quick .meal-library {
+  background: #fffdf8;
+  color: var(--ink);
+  border-color: var(--line);
+}
+.training-groups span { border-color: #c8b2a1; }
+.training-groups .entered { background: #a84e32; border-color: #a84e32; color: #fffdf8; }
+.next-training-group { border-color: #cca289; }
+.card .open { background: #f5e8de; color: #883d27; }
+.choice span, .text-input, input[type=date], input[type=week] {
+  background: #fffdf8;
+  border-color: #d6cbb9;
+}
+.choice input:checked + span {
+  background: #f5e8de;
+  border-color: #a84e32;
+  color: #883d27;
+}
+.meal-tabs { background: #efe8dc; }
+.meal-tabs button { color: var(--muted); }
+.meal-tabs button[aria-pressed=true] { background: #fffdf8; color: #a84e32; }
+.meal-quick .meal-camera {
+  border-color: #cfa991;
+  background: #f5e8de;
+  color: #883d27;
+}
+.meal-gallery img { background: #f2ece1; }
+.exercise-demo { background: #f5eee4; border-color: var(--line); }
+.exercise-demo h3 span, .exercise-demo figcaption { color: var(--muted); }
+.exercise-demo-poses figure, .exercise-demo-player { background: #fffdf8; }
+.bottom-nav {
+  background: #faf8f3f2;
+  border-top-color: var(--line);
+}
+.bottom-nav button { color: var(--muted); }
+.bottom-nav button.active { color: #a84e32; }
+.success { background: #edf0e3; color: #3c4a2e; }
+.icon { background: #efe8dc; color: var(--muted); }
+#toast { background: #201f1c; color: #faf8f3; }
