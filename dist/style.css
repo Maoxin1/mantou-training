@@ -246,3 +246,19 @@ h1, h2, .training-hero h2 {
 .success { background: #edf0e3; color: #3c4a2e; }
 .icon { background: #efe8dc; color: var(--muted); }
 #toast { background: #201f1c; color: #faf8f3; }
+
+.cloud-feedback {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: #f5efe6;
+  color: #201f1c;
+  border: 1px solid #dfd6c7;
+}
+.cloud-feedback[data-error="true"] {
+  background: #fcf0eb;
+  color: #8f371e;
+  border-color: #e6baa8;
+}
