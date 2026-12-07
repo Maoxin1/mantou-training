@@ -12,6 +12,10 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm test
+      - name: Verify Android sleep return origins
+        run: |
+          javac --release 17 -d "$RUNNER_TEMP" android/sleep-bridge/TrainingOrigin.java tests/TrainingOriginTest.java
+          java -cp "$RUNNER_TEMP" app.mantou.sleep.bridge.TrainingOriginTest
   browser:
     runs-on: ubuntu-latest
     steps:

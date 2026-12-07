@@ -26,7 +26,7 @@ public final class ActivitySyncJob extends JobService {
 
   static SharedPreferences preferences(Context context) {
     // Keep the write-only key in Android private storage for this site. App backup is disabled.
-    String site = Base64.encodeToString(BuildOrigin.URL.getBytes(StandardCharsets.UTF_8),
+    String site = Base64.encodeToString(TrainingOrigin.activityPreferencesOrigin(BuildOrigin.URL).getBytes(StandardCharsets.UTF_8),
       Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
     return context.getSharedPreferences("activity-energy-" + site, MODE_PRIVATE);
   }
