@@ -23,7 +23,7 @@ export function mergeJournal(base,left,right){
     const a=l.trials[id],z=r.trials[id],old=b.trials[id];if(!a||!z){merged.trials[id]=clone(a||z);continue;}
     merged.trials[id]={};for(const k of new Set([...Object.keys(a),...Object.keys(z)])){
       if(k==='changes'){const history=new Map([...z.changes,...a.changes].map(c=>[c.id,c]));merged.trials[id].changes=[...history.values()].sort((x,y)=>x.at.localeCompare(y.at));}
-      else choose(['trials',id,k],old?.[k],a[k],z[k],`试行阶段 ${a.start} · ${k==='plan'?'下一次训练安排':k}`,latestTimestamp(a.changes.map(c=>c.at))||a.created,latestTimestamp(z.changes.map(c=>c.at))||z.created);
+      else choose(['trials',id,k],old?.[k],a[k],z[k],`试行阶段 ${a.start} · ${k==='plan'?'下一次训练安排':k==='nextSetTrial'?'一次性试重安排':k}`,latestTimestamp(a.changes.map(c=>c.at))||a.created,latestTimestamp(z.changes.map(c=>c.at))||z.created,k==='nextSetTrial');
     }
   }
   for(const id of new Set([...Object.keys(l.entries),...Object.keys(r.entries)])){
@@ -44,7 +44,7 @@ export function mergeJournal(base,left,right){
       const healthConnect=k==='healthConnectSleep'||k==='healthConnectSleepParts';
       if(sleep&&isNewerSleep(left,right))setJournalPath(merged,path,left);
       else if(sleep&&isNewerSleep(right,left))setJournalPath(merged,path,right);
-      else choose(path,old?.fields[k],left,right,`${a.fields.date||z.fields.date||'动作反馈'} · ${k==='rows'?'训练组次（请核对双方全部组次）':sleep?'三星睡眠（请核对双方记录）':healthConnect?'Health Connect 睡眠（请核对双方记录）':timing?'训练开始与结束时间':k}`,left===undefined?undefined:at,right===undefined?undefined:zt,k==='rows'||timing||healthConnect||(sleep&&!sameSleep(left,right)));
+      else choose(path,old?.fields[k],left,right,`${a.fields.date||z.fields.date||'动作反馈'} · ${k==='rows'?'训练组次（请核对双方全部组次）':sleep?'三星睡眠（请核对双方记录）':healthConnect?'Health Connect 睡眠（请核对双方记录）':timing?'训练开始与结束时间':k}`,left===undefined?undefined:at,right===undefined?undefined:zt,k==='rows'||k==='setTrialRecovery'||timing||healthConnect||(sleep&&!sameSleep(left,right)));
       const picked=merged.entries[id].fields[k];
       merged.entries[id].fieldUpdated[k]=same(picked,a.fields[k])&&!same(picked,z.fields[k])?at:same(picked,z.fields[k])&&!same(picked,a.fields[k])?zt:latestTimestamp([at,zt])||at;
     }
