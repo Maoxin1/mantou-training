@@ -61,6 +61,61 @@ dialog{padding:20px}#journalSave{font-size:.875rem;padding:4px 0}
   --training-border: #dbe4f0;
   --training-soft: #eaf2ff;
 }
+
+/* Strength plan, live sets and the four-week review */
+.v-week,.v-switch,.set-choices,.v-stats,.v-chart,.set-stepper,.v-moves{display:flex;align-items:center;gap:7px;margin:10px 0}
+.v-week button,.v-switch button,.set-choices button,.v-moves button,.set-stepper button,.v-stats>div{
+  flex:1;min-width:0;min-height:44px;padding:8px 5px;border:1px solid #dfd5c6;border-radius:12px;
+  font-size:14px;font-weight:600;text-align:center;background:#fffdf8;color:var(--ink)
+}
+.v-week small,.v-stats small,.v-chart small,.vital-table small{display:block;font-size:11px;font-weight:400;margin-top:3px}
+.v-week button[aria-pressed=true]{color:#fffdf8;background:#292820;border-color:#292820}
+.v-switch button[aria-pressed=true],.set-choices button[aria-pressed=true],.v-moves button[aria-pressed=true]{
+  background:#f9e9dc;border-color:#a84325;color:#913617
+}
+.v-stats>div{font-size:18px;background:#f3eee6}
+.v-focus,.v-card{margin:12px 0;padding:14px;border:1px solid #e2d9c9;border-radius:16px;overflow-wrap:anywhere}
+.v-focus{background:#faeadd;color:#73351c;border-color:#edd3bf;line-height:1.6}
+.v-focus strong{font-size:17px}
+.v-focus .inline,.v-card .inline{padding:6px 0;min-height:40px}
+.v-focus p,.v-card p{margin:6px 0;font-size:14px;line-height:1.6}
+.v-card{background:#fffdf8}
+.v-card input[type=checkbox]{width:20px;height:20px;accent-color:#a84325;vertical-align:middle}
+.v-card input[type=file]{width:100%}
+.v-line{padding:10px 0;border-top:1px solid var(--line);margin-top:10px;font-size:14px;overflow-wrap:anywhere}
+.v-chart{align-items:end;text-align:center;font-size:13px}
+.v-chart div{flex:1}
+.v-chart span{display:block;width:52%;margin:4px auto;background:#ddc7b0;border-radius:6px 6px 0 0}
+.v-chart div:last-child span{background:#ac4b2c}
+.v-moves{flex-wrap:wrap}
+.v-moves button{flex:auto;padding-inline:10px}
+.vital-table table{width:100%;border-collapse:collapse;font-size:13px;text-align:right}
+.vital-table :is(th,td){padding:9px 0;border-bottom:1px solid var(--line)}
+.vital-table :is(th,td):first-child{text-align:left}
+.vital-table small{font-size:10px;color:var(--muted)}
+#quickSetForm{padding:12px;margin:10px 0}
+#quickSetForm .journal-field{margin:8px 0;font-size:14px}
+#quickSetForm .set-choices{margin:6px 0 12px}
+#quickSetForm .set-stepper{margin:0}
+.set-stepper button{font-size:20px;font-weight:600;flex:0 0 44px}
+.set-stepper .text-input{flex:1;min-width:0;text-align:center;font-size:18px}
+#quickSetForm [data-field=rir],#quickSetForm [data-field=quality]{min-height:36px;padding:4px 9px;font-size:14px}
+#quickSetForm button[type=submit]{margin:8px 0 0}
+#quickSetTarget{background:#faeadd;color:#803a20;padding:10px 12px;border-radius:12px}
+#quickStop{color:#993816}
+.v-ring{display:grid;place-items:center;width:182px;aspect-ratio:1;margin:12px auto;
+  border-radius:50%;background:conic-gradient(#a84325 var(--remain,360deg),#e8dfd2 0)}
+.v-ring>div{background:#faf8f3;width:calc(100% - 14px);aspect-ratio:1;border-radius:50%;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--muted)}
+.v-ring b{display:block;font:650 40px/1.3 system-ui;color:var(--ink);font-variant-numeric:tabular-nums}
+.v-pause{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
+.v-pause .v-line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#editPrevious{flex-shrink:0}
+@media(max-width:380px){
+  .v-week small{font-size:10px}.v-week,.v-switch,.set-choices{gap:4px}
+  .v-switch button,.set-choices button,.v-week button{font-size:13px;padding-inline:2px}
+  .v-card{padding:11px}.vital-table table{font-size:12px}
+}
 body { background: #f3f6fa; }
 .journal-icon { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 header { height: auto; min-height: 68px; gap: 4px 12px; flex-wrap: wrap; }

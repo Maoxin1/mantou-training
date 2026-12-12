@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fresh, clone, validateBackup} from '../dist/engine.mjs';
-import {startTrial, startSession, entry, activeTrial, changePlan, writeEntry, blankRows, exerciseEntryId, trialSummary, trialMarkdown, validateJournal, plannedDates} from '../dist/journal.mjs';
+import {startTrial, startSession, entry, activeTrial, changePlan, writeEntry, blankRows, exerciseEntryId, trialSummary, trialMarkdown, validateJournal, plannedDates, pendingSetTrial, setTrialSummary} from '../dist/journal.mjs';
 import {mergeStates, SyncStore} from '../dist/sync-core.mjs';
+import {loadAdvice} from '../dist/load-advice.mjs';
 
 const routine='strength3-v1';
 const setup=()=>{const s=fresh();startTrial(s,{start:'2026-10-26',routine});return s;};
@@ -49,6 +50,47 @@ test('T04-M03: invalid workout and pre-phase date are rejected without partial m
   assert.throws(()=>validateJournal(bad));
   assert.throws(()=>startTrial(s,{start:'2026-10-26',routine:'unknown'}));
   assert.deepEqual(s,before);
+});
+
+test('a one-time set target follows the next matching session and keeps actuals and feedback separate',()=>{
+  const s=setup();
+  const first=startSession(s,{date:'2026-10-26',workout:'A'});
+  const original=clone(entry(s,first));
+  const plan=clone(activeTrial(s).plan);
+  Object.assign(plan.find(e=>e.id==='push'),{setCues:['留 2–3 次','留 1–2 次'],restTarget:90});
+  const target={id:crypto.randomUUID(),from:'2026-10-28',workout:'A',exerciseId:'dbrow',weights:[null,3.5],cue:'试重一组'};
+  changePlan(s,plan,'记录试重量',{setTrial:target});
+  assert.deepEqual(entry(s,first),original);
+  assert.equal(pendingSetTrial(s,activeTrial(s)).id,target.id);
+  for(const [date,workout] of [['2026-10-27','A'],['2026-10-28','B']]){
+    const id=startSession(s,{date,workout});
+    assert.equal(entry(s,id).fields.setTrial,undefined);
+  }
+
+  const base=clone(s),other=clone(s);
+  const id=startSession(s,{date:'2026-11-02',workout:'A'});
+  assert.equal(startSession(other,{date:'2026-11-02',workout:'A'}),id,'both devices use the same attempt ID');
+  const {merged,conflicts}=mergeStates(base,s,other);
+  assert.equal(conflicts.length,0);
+  assert.equal(entry(merged,id).fields.setTrial.id,target.id);
+  assert.equal(pendingSetTrial(s,activeTrial(s)),null);
+  const later=startSession(s,{date:'2026-11-04',workout:'A'});
+  assert.equal(entry(s,later).fields.setTrial,undefined);
+  assert.equal(entry(s,later).fields.plan.find(e=>e.id==='push').restTarget,90);
+
+  const rows=blankRows(entry(s,id).fields.plan[0]);
+  assert.match(setTrialSummary(s,entry(s,id)).groups[1],/3\.5 kg · 实做 未记录/);
+  rows[0]={...rows[0],left:9,right:9,load:'单只 4 kg',rir:'2',rirExact:2};
+  rows[1]={...rows[1],left:11,right:11,load:'单只 3.5 kg'};
+  writeEntry(s,exerciseEntryId(id,'dbrow'),'exercise',{sessionId:id,exerciseId:'dbrow',rows});
+  assert.throws(()=>writeEntry(s,id,'session',{setTrialRecovery:{date:'2026-11-02',status:'comfortable'}}));
+  writeEntry(s,id,'session',{setTrialRecovery:{date:'2026-11-03',status:'comfortable'}});
+  const restored=validateBackup(s),md=trialMarkdown(restored,activeTrial(restored).id,'2026-11-06');
+  assert.match(md,/现场选择档位 · 实做 单只 4 kg，左9／右9 次，余力2次/);
+  assert.match(md,/3\.5 kg · 实做 单只 3\.5 kg/);
+  assert.match(md,/次日反应：2026-11-03 · 无不适/);
+  writeEntry(s,id,'session',{setTrialRecovery:{date:'2026-11-03',status:'discomfort'}});
+  assert.equal(loadAdvice(s,activeTrial(s),plan.find(e=>e.id==='dbrow'),'2026-11-03').kind,'check');
 });
 
 test('T04-M04: each-side rows, new exercises, backup, and offline two-device sync preserve actual observations',async()=>{

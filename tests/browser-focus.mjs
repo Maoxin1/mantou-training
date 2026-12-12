@@ -327,7 +327,7 @@ try{
     return j.activeTrial(state).plan.findIndex(exercise=>exercise.id===p.id);
   });
   await page.reload();await page.click('#quickReview');await page.click('#reviewLoads');
-  await page.locator('#adjustTrialForm > details').nth(lateralIndex).locator('summary').click();
+  await page.locator('#adjustTrialForm > details').nth(lateralIndex).locator(':scope > summary').click();
   const available=page.locator(`[data-available="${lateralIndex}"]`),adopt=page.locator(`[data-adopt="${lateralIndex}"]`);
   const storedBefore=await read();
   await available.fill('2.5');assert.equal(await adopt.isVisible(),false);
@@ -339,7 +339,7 @@ try{
   assert.equal(active.plan[lateralIndex].load,'单只 1.35 kg');
   assert.deepEqual(storedAfter.journal.entries,storedBefore.journal.entries);
   await page.click('#quickReview');await page.click('#reviewLoads');
-  await page.locator('#adjustTrialForm > details').first().locator('summary').click();
+  await page.locator('#adjustTrialForm > details').first().locator(':scope > summary').click();
   assert.equal(await page.locator('[data-adopt="0"]').isVisible(),false);
   await page.locator('[data-available="0"]').fill('4.2');await page.locator('[data-adopt="0"]').click();
   await page.click('#adjustTrialForm button[type=submit]');await page.click('#confirmAdjust');

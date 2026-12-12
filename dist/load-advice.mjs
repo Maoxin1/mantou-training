@@ -41,15 +41,16 @@ export function loadAdvice(state,trial,plan,date,availableKg){
     const rows=(log?.rows||[]).filter((r,i)=>i<snapshot.sets||hasActual(r)||r.quality||r.rir||r.rest!=null||
       r.variant!==snapshot.variant||r.load!==snapshot.load);
     if(!rows.some(r=>r.quality==='pain')&&(!rows.some(hasActual)||['equipment','skipped'].includes(log?.exerciseStatus)))continue;
+    const trialDiscomfort=f.setTrial?.exerciseId===plan.id&&f.setTrialRecovery?.status==='discomfort';
     for(const row of rows){
       const actual=kgOf(row.load);
       const positive=plan.sides?row.left>0&&row.right>0:row.reps>0;
-      if(actual&&positive&&row.quality==='normal'&&f.pain==='no'&&!f.painNotes?.trim()&&f.recoveryStatus!=='affected'){
+      if(actual&&positive&&row.quality==='normal'&&f.pain==='no'&&!f.painNotes?.trim()&&f.recoveryStatus!=='affected'&&!trialDiscomfort){
         if(!usedWeights.has(row.variant))usedWeights.set(row.variant,new Set());
         usedWeights.get(row.variant).add(actual);
       }
     }
-    const pain=f.pain==='yes'||Boolean(f.painNotes?.trim())||f.recoveryStatus==='affected'||rows.some(r=>r.quality==='pain');
+    const pain=f.pain==='yes'||trialDiscomfort||Boolean(f.painNotes?.trim())||f.recoveryStatus==='affected'||rows.some(r=>r.quality==='pain');
     const kg=kgOf(rows[0].load);
     const variant=rows[0].variant;
     const compatible=variant===plan.variant||(plan.id==='lateral'&&plan.variant==='双臂可控侧平举'&&variant===plateVariant);

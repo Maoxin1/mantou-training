@@ -1,3 +1,5 @@
+import {strengthViews,trialVerdict,movementHistory} from './strength-review.mjs';
+import {bindSetControls} from './set-controls.mjs';
 import {countedGroups,journalIcon,planCard} from './journal-cards.mjs';
 import {loadAdvice,plateVariant,bottleVariant,rodSetup,kgOf} from './load-advice.mjs';
 import {exerciseDemoList,exerciseDemoHTML,bindExerciseDemo} from './exercise-demos.mjs';
@@ -5,7 +7,7 @@ import {STRENGTH_ROUTINE,STRENGTH_PLAN,WORKOUTS,isStrength,defaultWorkout,workou
 import {sleepSection,bindSleepImport,bindHealthConnectImport} from './sleep-ui.mjs';
 import {mealOwner,activityEnergyRequest} from './cloud.mjs';
 import {mealPhotoSection,bindMealPhotos,mealArchive,mealArchives,restoreMealArchive} from './meal-photos.mjs';
-import {DEFAULT_PLAN,LABELS,label,today,weekStart,plusDays,dateOK,copy,activeTrial,startTrial,startSession,beginSessionClock,endSessionClock,sessionMinutes,exerciseOutcome,entry,writeEntry,exerciseEntryId,blankRows,sessions,sessionExercises,hasActual,removeEntry,changePlan,validatePlan,trialSummary,trialMarkdown} from './journal.mjs';
+import {DEFAULT_PLAN,LABELS,label,today,weekStart,plusDays,dateOK,copy,activeTrial,startTrial,startSession,beginSessionClock,endSessionClock,sessionMinutes,exerciseOutcome,entry,writeEntry,exerciseEntryId,blankRows,sessions,sessionExercises,hasActual,removeEntry,changePlan,validatePlan,trialSummary,trialMarkdown,pendingSetTrial,validateSetTrial,setTrialExercises,setTrialSummary,setTrialRecoveryLabels,exactRir,setEffort} from './journal.mjs';
 const clockRunning=fields=>Boolean(fields?.trainingClock&&!fields.trainingClock.endedAt);
 const clockLabel=fields=>{
   const clock=fields?.trainingClock;
@@ -20,6 +22,22 @@ const $=id=>document.getElementById(id);
 function input(key,title,value,type='text',extra=''){return `<label class="journal-field"><span>${title}</span><input class="text-input" data-field="${key}" type="${type}" value="${esc(value??'')}" ${type==='number'?'min="0" max="100000" step="any"':''} ${type==='text'?'maxlength="200"':''} ${extra}></label>`;}
 function area(key,title,value,placeholder=''){return `<label class="journal-field"><span>${title}</span><textarea class="text-input" data-field="${key}" rows="3" maxlength="6000" placeholder="${esc(placeholder)}">${esc(value??'')}</textarea></label>`;}
 function select(key,title,value,group){return `<label class="journal-field"><span>${title}</span><select class="text-input" data-field="${key}"><option value="">未填写</option>${Object.entries(LABELS[group]).map(([v,t])=>`<option value="${v}" ${v===value?'selected':''}>${t}</option>`).join('')}</select></label>`;}
+const exactEffort={...LABELS.rir,...Object.fromEntries([0,1,2,3].map(n=>['exact'+n,'余力'+n+'次']))};
+function effortOptions(row,exact){
+  const reps=exactRir(row);
+  const value=reps===undefined?row.rir:'exact'+reps;
+  return '<option value="">未填写</option>'+Object.entries(exact||reps!==undefined?exactEffort:LABELS.rir)
+    .map(([key,caption])=>`<option value="${key}" ${key===value?'selected':''}>${caption}</option>`).join('');
+}
+function recordEffort(row,value){
+  if(value.startsWith('exact')){
+    row.rirExact=Number(value.slice(5));
+    row.rir=row.rirExact<2?'0':'2';
+  }else{
+    row.rir=value;
+    delete row.rirExact;
+  }
+}
 const mealGuide=()=>`<details class="journal-guide"><summary>饮食试行安排与替换</summary><p>目标：吃得足够、支持训练和恢复，先不主动减重。预算分配需要用实际购买验证。</p><div class="meal-guide"><p><b>早餐 · 约6元</b><br>2颗鸡蛋＋红薯／燕麦／馒头＋约300毫升牛奶。</p><p><b>午餐 · 约12元</b><br>米饭／面条＋一掌心肉或鱼＋1–2拳蔬菜。外食不足时补鸡蛋、豆腐、鸡肉或部分自带。</p><p><b>晚餐 · 约10元</b><br>正常份量的主食＋一掌心肉或鱼＋约200克豆腐＋1–2拳蔬菜。肉已较多时，豆腐可移到午餐。</p><p><b>水果 · 约2元</b><br>当季水果约200–350克。咖啡费用也计入预算，优先自备。</p></div><p>主食以吃饱、支持活动为起点，不因加奶或豆腐就自动删掉原有主食。训练或打球后明显更饿，可加主食或小加餐并记录。</p><p>先详记3个代表日：普通日、力量训练日、羽毛球日。注明肉类生／熟、包装总量和实际食用量；不直接把包装克数当作纯肉量。</p><p>咖啡固定产品和粉量；杯子水量不能代表咖啡因剂量。结合睡眠、胃部和心悸等反馈调整，不用咖啡代替食物。</p><p class="hint">此模板不能保证具体热量或蛋白质达标。核对实际食物后再决定调整。<a href="https://dg.cnsoc.org/article/04/70JvPbFmTlyZbjoO67LeRg.html" target="_blank" rel="noopener">膳食指南参考</a></p></details>`;
 export function mountJournal({getState,transact,restoreRecords,notify,download,legacyPlan,legacyHistory}){
   let selectedSession=null,selectedDate=today(),planMode=false,selectedWorkout=defaultWorkout(today());
@@ -94,11 +112,14 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       });
     };
   }
+  const views=strengthViews({state,trial,modal,save,renderPlan,openAdjust,openSession,openDaily,openTrialRecovery,notify});
+  let workoutOverride=null;
   function chosenSession(){
     const activeId=trial()?.id;
     const selected=selectedSession&&entry(state(),selectedSession);
     if(selected&&selected.fields.trialId===activeId)return selected;
     const recent=sessions(state(),activeId);
+    if(workoutOverride===activeId)return recent.findLast(item=>item.fields.date===today()&&item.fields.workout===selectedWorkout)||null;
     const todaysSession=recent.findLast(item=>item.fields.date===today());
     return todaysSession||recent.findLast(item=>clockRunning(item.fields)&&Date.now()-item.fields.trainingClock.startedAt<=120*60_000)||null;
   }
@@ -173,6 +194,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     const actionsOpen=$('sessionActions')?.open||false;
     const date=se?.fields.date||today(),historical=date<today()&&!clockRunning(se?.fields);
     const plan=currentPlan(t,se),next=t?nextExercise(plan,se):null;
+    const upcoming=se?null:pendingSetTrial(state(),t);
     function loadHint(exercise){
       if(!strength||exercise.paused)return '';
       if(historical)return '当时计划 · '+exercise.load;
@@ -201,6 +223,8 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       <section class="card training-hero">${t?`
         <div class="training-hero-heading"><h2>${strength?`${esc(se?.fields.workout||selectedWorkout)} · 全身力量`:'两周试行 · 全身力量'}</h2>${picker}</div>
         <p class="muted">${plan.length} 个动作 · 正课 ≤30 分钟</p>
+        ${strength?views.home(t,se,se?.fields.workout||selectedWorkout,plan):''}
+        ${upcoming?.workout===selectedWorkout&&date>=upcoming.from?`<p class="hint">本场安排试重 · ${esc(plan.find(e=>e.id===upcoming.exerciseId).name)}</p>`:''}
         ${outcome?`<p class="training-outcome" id="trainingOutcome">${journalIcon('check')}${outcome}</p>`:resume}
         ${se?.fields.trainingClock?`<p class="muted" id="sessionClock">${esc(clockLabel(se.fields))}</p>`:''}
         ${next||closed?'':se?'<p class="muted">本场没有待练动作。</p>':'<p class="warning">本次动作均已暂停，请先核对后续训练安排。</p>'}
@@ -222,6 +246,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         <button class="btn secondary" id="todayFeedback">${journalIcon('camera')}记一餐</button>
         <button class="btn secondary" id="quickReview">${journalIcon('review')}${strength?'本周复盘':'阶段复盘'}</button>
       </div>`:''}
+    ${strength?'<button type="button" class="btn secondary" id="fourWeeks">四周复盘 · 动作与身体趋势</button>':''}
     ${strength?'<button type="button" class="inline" id="exerciseDemos">动作示范</button>':''}
     ${strength?`<button class="btn secondary" id="dietTask">每周必打卡 · 典型饮食日 · ${dietDay(today())?"已完成":"待完成"}</button>`:""}
     <details id="planDetails" class="training-disclosure training-plan-details" ${detailsOpen?'open':''}>
@@ -235,11 +260,32 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     if($('startTrial'))$('startTrial').onclick=openStart;
     if($('startStrength'))$('startStrength').onclick=openStrength;
     if(strength)$('dietTask').onclick=()=>openDietTask(dietDay(today())||today());
-    if(strength)$('exerciseDemos').onclick=openExerciseDemos;
+    if(strength){
+      $('exerciseDemos').onclick=openExerciseDemos;
+      $('weeklyProposals').onclick=views.proposalDialog;
+      $('fourWeeks').onclick=()=>views.review();
+      $('main').querySelectorAll('[data-workout]').forEach(b=>b.onclick=()=>{
+        const w=b.dataset.workout;
+        if(se?.fields.workout===w&&!historical)return;
+        const match=sessions(state(),t.id).findLast(x=>x.fields.date>=weekStart(today())&&x.fields.date<=today()&&x.fields.workout===w);
+        selectedSession=match?.id||null;selectedWorkout=w;workoutOverride=t.id;
+        renderPlan();
+      });
+    }
     if($('strengthWorkout'))$('strengthWorkout').onchange=()=>{selectedWorkout=$('strengthWorkout').value;renderPlan();};
     if(t){$('beginSession').onclick=()=>guard(()=>clockRunning(se?.fields)&&!(next?.pending>=0)?finishTraining(se.id):beginTraining());$('todayFeedback').onclick=()=>openMeal(today());$('quickReview').onclick=()=>openReview(t.id);$('adjustTrial').onclick=openAdjust;}
     if(t){
-      const last=sessions(state(),t.id).reverse().find(item=>item.fields.date<today()&&['complete','partial'].includes(item.fields.status));
+      const previous=sessions(state(),t.id).reverse().filter(item=>item.fields.date<today());
+      const attempt=previous.find(item=>item.fields.setTrial&&!item.fields.setTrialRecovery&&setTrialSummary(state(),item)?.recorded);
+      if(attempt){
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='inline';
+        button.textContent=`补记 ${attempt.fields.date} ${attempt.fields.workout} 场试重反应`;
+        button.onclick=()=>openTrialRecovery(attempt.id);
+        $('beginSession').after(button);
+      }
+      const last=previous.find(item=>['complete','partial'].includes(item.fields.status));
       if(last&&!last.fields.recoveryStatus&&(last.fields.pain==='yes'||last.fields.painNotes?.trim()||
         last.fields.status==='partial'||sessionExercises(state(),last).some(({log})=>log?.fields.rows?.some(row=>row.quality==='pain')))){
         const prompt=document.createElement('details');
@@ -282,7 +328,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
   function openDaily(date=selectedDate){
     if(!dateOK(date)||date>today()){notify('请选择不晚于今天的有效日期');return;}
     selectedDate=date;const id='daily:'+date,f=entry(state(),id)?.fields||{};
-    modal(`${date} · 每日记录`,`${sleepSection(state(),date)}${mealPhotoSection()}${select('feedbackScope','本次反馈覆盖时段',f.feedbackScope,'feedbackScope')}${select('afternoonHunger','下午是否饿（未到下午请留空）',f.afternoonHunger,'afternoonHunger')}${select('digestion','胃肠感受',f.digestion,'digestion')}${select('activity','当天主要活动',f.activity,'activity')}${input('badmintonMinutes','羽毛球时长（分钟，可留空）',f.badmintonMinutes,'number')}${select('hunger','饥饿与饱腹',f.hunger,'hunger')}${select('energy','精神状态',f.energy,'energy')}${select('sleepQuality','昨晚睡眠感受',f.sleepQuality,'sleep')}${input('cost','当天食用成本估算（元）',f.cost,'number')}<details><summary>三餐与份量 · 任选3个代表日详记</summary><p class="hint">普通日、力量训练日、羽毛球日各一次。可写近似份量；注明生／熟、包装总量与实际吃掉多少。</p>${area('breakfast','早餐',f.breakfast)}${area('lunch','午餐',f.lunch)}${area('dinner','晚餐',f.dinner)}${area('foodNotes','加餐、食量与包装说明',f.foodNotes)}${input('purchase','当天采购付款（元，与当天食用成本分开）',f.purchase,'number')}</details><details><summary>咖啡与睡眠补充</summary>${input('coffeeProduct','咖啡产品／规格',f.coffeeProduct)}${input('coffeeTime1','第一杯时间',f.coffeeTime1,'time')}${input('coffeeGrams1','第一杯咖啡粉（克，不确定留空）',f.coffeeGrams1,'number')}${input('coffeeTime2','第二杯时间',f.coffeeTime2,'time')}${input('coffeeGrams2','第二杯咖啡粉（克，不确定留空）',f.coffeeGrams2,'number')}</details><details><summary>可选体重与腰围</summary>${input('weight','体重（kg）',f.weight,'number')}${input('waist','腰围（cm）',f.waist,'number')}${area('measureNotes','测量条件与腰围位置',f.measureNotes,'同一时间、同一位置；不把不同测法直接比较。')}</details>${area('notes','自由补充：感受、问题或临时变化',f.notes)}<button class="btn" id="journalDone">完成本次填写</button>${entry(state(),id)?'<button class="inline" id="deleteDaily">删除这天误建的每日反馈</button>':''}`, '训练、饮食与恢复 · 按日期汇总');
+    modal(`${date} · 每日记录`,`${sleepSection(state(),date)}${mealPhotoSection()}${select('feedbackScope','本次反馈覆盖时段',f.feedbackScope,'feedbackScope')}${select('afternoonHunger','下午是否饿（未到下午请留空）',f.afternoonHunger,'afternoonHunger')}${select('digestion','胃肠感受',f.digestion,'digestion')}${select('activity','当天主要活动',f.activity,'activity')}${input('badmintonMinutes','羽毛球时长（分钟，可留空）',f.badmintonMinutes,'number')}${select('hunger','饥饿与饱腹',f.hunger,'hunger')}${select('energy','精神状态',f.energy,'energy')}${select('sleepQuality','昨晚睡眠感受',f.sleepQuality,'sleep')}${input('cost','当天食用成本估算（元）',f.cost,'number')}<details><summary>三餐与份量 · 任选3个代表日详记</summary><p class="hint">普通日、力量训练日、羽毛球日各一次。可写近似份量；注明生／熟、包装总量与实际吃掉多少。</p>${area('breakfast','早餐',f.breakfast)}${area('lunch','午餐',f.lunch)}${area('dinner','晚餐',f.dinner)}${area('foodNotes','加餐、食量与包装说明',f.foodNotes)}${input('purchase','当天采购付款（元，与当天食用成本分开）',f.purchase,'number')}</details><details><summary>咖啡与睡眠补充</summary>${input('coffeeProduct','咖啡产品／规格',f.coffeeProduct)}${input('coffeeTime1','第一杯时间',f.coffeeTime1,'time')}${input('coffeeGrams1','第一杯咖啡粉（克，不确定留空）',f.coffeeGrams1,'number')}${input('coffeeTime2','第二杯时间',f.coffeeTime2,'time')}${input('coffeeGrams2','第二杯咖啡粉（克，不确定留空）',f.coffeeGrams2,'number')}</details><details id="measureFields"><summary>可选体重与腰围 · 胸围和臂围</summary>${input('weight','体重（kg）',f.weight,'number')}${input('waist','腰围（cm）',f.waist,'number')}${input('chest','胸围（cm）',f.chest,'number')}${input('leftArm','左臂围（cm）',f.leftArm,'number')}${input('rightArm','右臂围（cm）',f.rightArm,'number')}${area('measureNotes','测量条件与腰围位置',f.measureNotes,'同一时间、同一位置；不把不同测法直接比较。')}</details>${area('notes','自由补充：感受、问题或临时变化',f.notes)}<button class="btn" id="journalDone">完成本次填写</button>${entry(state(),id)?'<button class="inline" id="deleteDaily">删除这天误建的每日反馈</button>':''}`, '训练、饮食与恢复 · 按日期汇总');
     bindFields(id,'daily',{date});bindMealPhotos({date,getFields:()=>entry(state(),id)?.fields||{},saveFields:fields=>save(s=>writeEntry(s,id,'daily',{date,...fields})),notify});$('journalDone').onclick=()=>$('exerciseDialog').close();if($('deleteDaily'))$('deleteDaily').onclick=()=>{if(!confirm('删除这天的饮食与每日反馈？训练场次和动作记录仍保留。'))return;guard(()=>{transact(s=>removeEntry(s,id));$('exerciseDialog').close();});};
   }
   function finishTraining(id){
@@ -302,6 +348,21 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       : dateTime+result+minutes;
     modal(`${f.date} · 训练后反馈`,`${f.trainingClock?`<p class="muted" id="feedbackClock">${esc(clockLabel(f))}</p>`:''}${clockRunning(f)?'<button class="btn secondary" id="finishTraining">结束训练</button>':''}${outcome}<div id="sessionSleep">${sleepSection(state(),f.date)||'<p class="hint">前一晚睡眠 · 待同步</p>'}</div>${f.sleepHours!=null?`<p class="hint">历史手填睡眠：${esc(f.sleepHours)} 小时</p>`:''}${select('pain','本次是否疼痛／明显不适',f.pain,'pain')}${area('painNotes','不适位置、出现在哪个动作',f.painNotes)}${area('reason','未训练、部分完成或提前结束的原因',f.reason)}${area('notes','训练感受与问题',f.notes)}<details><summary>补记／修改这次训练的动作</summary>${f.plan.map(p=>`<button class="btn secondary" data-session-exercise="${p.id}">${esc(p.name)}</button>`).join('')}</details><details id="recoveryFields"><summary>恢复反馈 · 下次训练前回顾，可补记</summary>${input('recoveryDate','恢复反馈日期',f.recoveryDate,'date',`max="${today()}"`)}${select('recoveryStatus','恢复与酸痛',f.recoveryStatus,'recovery')}${area('recoveryNotes','部位、持续时间、是否影响活动；近期羽毛球情况',f.recoveryNotes)}</details><button class="btn" id="journalDone">完成本次填写</button><button class="inline" id="deleteSession">删除这次误建的训练场次</button>`,'训练场次 · 可分次填写');
     if($('finishTraining'))$('finishTraining').onclick=()=>finishTraining(id);
+    if(f.workout&&f.date===today()&&f.trainingClock?.endedAt&&['partial','skipped'].includes(f.status)&&f.pain!=='yes'&&
+        !sessionExercises(state(),se).some(x=>x.log?.fields.rows?.some(r=>r.quality==='pain'))&&nextExercise(currentPlan(trial(),se),se)?.pending>=0&&f.trialId===trial()?.id){
+      const b=document.createElement('button');
+      b.className='btn secondary';b.id='resumePartial';b.textContent='继续本场训练';
+      $('dialogContent').prepend(b);
+      b.onclick=()=>{
+        if(save(s=>{
+          const current=entry(s,id);
+          if(!current||current.updated!==se.updated||f.date!==today())throw Error('本场已变化，请重新打开');
+          const {endedAt,...clock}=f.trainingClock;
+          if(Date.now()<endedAt)throw Error('请检查设备时间');
+          writeEntry(s,id,'session',{status:'draft',trainingClock:{...clock,pausedMs:(clock.pausedMs||0)+Date.now()-endedAt}});
+        },{requireCurrentAccountCache:true})!==false){renderPlan();beginTraining();}
+      };
+    }
     bindFields(id,'session');
     const correctionFields=$('dialogContent').querySelectorAll('[data-field=status],[data-field=minutes]');
     const refreshOutcome=()=>{
@@ -313,6 +374,37 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     correctionFields.forEach(field=>field.addEventListener('input',refreshOutcome));
     $('dialogContent').querySelectorAll('[data-session-exercise]').forEach(b=>b.onclick=()=>openExercise(id,b.dataset.sessionExercise));$('journalDone').onclick=()=>$('exerciseDialog').close();
     $('deleteSession').onclick=()=>{if(!confirm('删除这次场次及其动作记录？删除状态会同步；已有导出备份不受影响。'))return;guard(()=>{transact(s=>{removeEntry(s,id);for(const p of f.plan)removeEntry(s,exerciseEntryId(id,p.id));});selectedSession=null;$('exerciseDialog').close();renderPlan();});};
+    const attempt=setTrialSummary(state(),se);
+    if(attempt?.recorded&&f.date<today()){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='inline';
+      button.textContent=f.setTrialRecovery?'修改试重反应':'补记试重反应';
+      button.onclick=()=>openTrialRecovery(id);
+      $('recoveryFields').before(button);
+    }
+  }
+  function openTrialRecovery(id){
+    const session=entry(state(),id);
+    const attempt=session&&setTrialSummary(state(),session);
+    if(!attempt?.recorded||session.fields.date>=today())return;
+    modal('试重后的反应',`<p>${esc(attempt.title)}</p>
+      ${attempt.groups.map(line=>`<p class="hint">${esc(line)}</p>`).join('')}
+      <p class="v-focus">${esc(trialVerdict(state(),session))}</p>
+      <p class="hint">训练结束后到今天，该动作相关部位有不适吗？</p>
+      ${Object.entries(setTrialRecoveryLabels).map(([status,caption])=>`<button type="button" class="btn secondary" data-trial-recovery="${status}">${caption}</button>`).join('')}`,'次日恢复');
+    $('journalSave').textContent='点选后保存到这场训练。';
+    $('dialogContent').querySelectorAll('[data-trial-recovery]').forEach(button=>button.onclick=()=>{
+      const date=today(),status=button.dataset.trialRecovery;
+      if(save(s=>{
+        const latest=entry(s,id);
+        if(!latest||latest.fields.date>=date||!setTrialSummary(s,latest)?.recorded)throw Error('试重记录已变化，请重新打开');
+        return writeEntry(s,id,'session',{setTrialRecovery:{date,status}});
+      })===false)return;
+      $('exerciseDialog').close();
+      if($('beginSession'))renderPlan();
+      notify('试重反应已保存 · '+trialVerdict(state(),entry(state(),id)));
+    });
   }
   function openQuickSet(sessionId,exerciseId,index){
     const session=entry(state(),sessionId);
@@ -330,6 +422,10 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     const recorded=plan.sides?current.left:current.reps;
     const previousCount=plan.sides&&previous?.left!==previous?.right?null:plan.sides?previous?.left:previous?.reps;
     const weighted=['dbrow','rdl','lateral','rear'].includes(exerciseId);
+    const target=session.fields.setTrial;
+    const trialGroup=target?.exerciseId===exerciseId&&index<target.weights.length;
+    const targetWeight=trialGroup?target.weights[index]:null;
+    const cue=plan.setCues?.[index];
     const pastWeights=new Set();
     if(weighted){
       for(const older of sessions(state(),session.fields.trialId).reverse()){
@@ -342,11 +438,12 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       }
     }
     const followsPlate=exerciseId==='lateral'&&previous?.variant===plateVariant&&current.variant===plan.variant;
-    const canReuseLoad=recorded==null&&current.load===plan.load&&previous&&(previous.variant===current.variant||followsPlate);
-    const load=canReuseLoad?previous.load||current.load:current.load;
+    const canReuseLoad=!trialGroup&&recorded==null&&current.load===plan.load&&previous&&(previous.variant===current.variant||followsPlate);
+    const useTrialTarget=trialGroup&&!hasActual(current)&&current.load===plan.load;
+    const load=useTrialTarget?(targetWeight===null?'':'单只 '+targetWeight+' kg'):canReuseLoad?previous.load||current.load:current.load;
     const weight=kgOf(load);
     const standardWeightInput=weighted&&(!load||load===plan.load||weight!==null||load===rodSetup||load.startsWith('每端装片 '));
-    const advice=standardWeightInput&&!canReuseLoad&&index===0&&recorded==null&&weight===null
+    const advice=standardWeightInput&&!trialGroup&&!canReuseLoad&&index===0&&recorded==null&&weight===null
       ?loadAdvice(state(),state().journal.trials[session.fields.trialId],plan,session.fields.date):null;
     const suggested=advice?.kind==='start'||advice?.kind==='hold'?advice.target:null;
     let actualVariant=suggested?.variant??(canReuseLoad?previous.variant:current.variant);
@@ -363,6 +460,9 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       return selectedSetup;
     };
     const lastGroup=index===plan.sets-1;
+    const exact=true,showEffort=true;
+    const lastTime=movementHistory(state(),trial(),exerciseId).filter(h=>h.f!==session.fields).at(-1);
+    const lastRow=lastTime?.rows[index];
     const earlierGroupPending=countedGroups(plan,log).slice(0,index).includes(false);
     const followUp=earlierGroupPending||planOrder.some(item=>{
       if(item.id===exerciseId||item.paused)return false;
@@ -371,9 +471,14 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     });
     const finishesClock=lastGroup&&!followUp&&clockRunning(session.fields);
     modal(plan.name,`
-      <p class="muted">第 ${index+1} / ${plan.sets} 组 · 目标 ${plan.sides?'每侧 ':''}${plan.min}–${plan.max} 次${previousCount!=null?' · 上组 '+previousCount+' 次':''}</p>
+      <p class="muted">第 ${index+1} / ${plan.sets} 组${trialGroup&&index===0?'':' · 目标 '+(plan.sides?'每侧 ':'')+plan.min+'–'+plan.max+' 次'}${previousCount!=null?' · 上组 '+previousCount+' 次':''}</p>
+      ${trialGroup?`<p class="hint" id="quickSetTarget">本组计划 · ${targetWeight===null?'现场选择可用加重档':targetWeight+' kg／只'}${index===0&&target.cue?' · '+esc(target.cue):''}</p>`:''}
+      ${trialGroup&&index===0&&standardWeightInput?`<button class="inline" id="quickUsual" type="button">今天维持 ${target.weights[1]} kg</button>`:''}
+      ${lastRow?`<p class="hint">上次 ${lastTime.f.date.slice(5)} · ${esc(lastRow.load)} · ${plan.sides?'左 '+(lastRow.left??'—')+' / 右 '+(lastRow.right??'—'):lastRow.reps??'—'} 次 · ${esc(setEffort(lastRow))}</p>`:''}
+      ${cue?`<p class="hint">${esc(cue)}</p>`:''}
+      ${plan.restTarget?`<p class="muted">组间目标休息约 ${plan.restTarget} 秒</p>`:''}
       <form id="quickSetForm" class="set-card quick-set" novalidate>
-        ${standardWeightInput?`<details id="quickLoad"><summary id="quickLoadLabel">${esc(loadCaption(initialKg,suggested?'建议 ':canReuseLoad?'同上组 · ':''))}</summary>
+        ${standardWeightInput?`<details id="quickLoad" ${trialGroup&&initialKg===null?'open':''}><summary id="quickLoadLabel">${esc(loadCaption(initialKg,suggested?'建议 ':canReuseLoad?'同上组 · ':''))}</summary>
           <label class="journal-field">本组重量（kg）
             <input class="text-input" id="quickWeight" inputmode="decimal" maxlength="12" value="${initialKg??''}">
           </label>
@@ -393,11 +498,16 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         </details>`:`<p class="muted">${esc(load)}</p>`}
         <label class="journal-field" for="quickReps"><span id="quickRepLabel">${plan.sides?'每侧完成次数':'实际次数'}</span><input class="text-input" id="quickReps" inputmode="numeric" maxlength="3" value="${recorded??''}"></label>
         ${plan.sides?'<label><input type="checkbox" id="differentSides"> 左右次数不同</label><div id="rightSideField" hidden><label class="journal-field" for="quickRight">右侧完成次数<input class="text-input" id="quickRight" inputmode="numeric" maxlength="3"></label></div>':''}
-        ${weighted||lastGroup?`<details><summary>${lastGroup?'填写余力（可选）':'动作反馈（可选）'}</summary>${lastGroup?select('rir','还能规范做几次',current.rir,'rir'):''}${weighted?select('quality','本组动作质量',current.quality,'quality'):''}</details>`:''}
-        <button class="btn" type="submit">${lastGroup?(followUp?'完成，下一动作':finishesClock?'完成并结束训练':'结束，查看本场'):'记下，下一组'}</button>
+        ${weighted||showEffort||(index&&plan.restTarget)?`<details ${exact?'open':''}><summary>${showEffort?'填写余力（可选）':'动作反馈（可选）'}</summary>
+          ${showEffort?`<label class="journal-field">还能规范做几次<select class="text-input" data-field="rir">${effortOptions(current,exact)}</select></label>`:''}
+          ${select('quality','本组动作质量',current.quality,'quality')}
+          ${index?`<label class="journal-field">实际组间休息（秒）<input class="text-input" id="quickRest" inputmode="numeric" maxlength="3" value="${current.rest??''}"></label>`:''}
+        </details>`:''}
+        <button class="btn" type="submit">${lastGroup?(followUp?'完成，下一动作':finishesClock?'完成并结束训练':'结束，查看本场'):'记下本组，开始休息'}</button>
       </form>
       <details class="exercise-help"><summary>动作示范与要点</summary><p>${esc(plan.cue.replace('左右分别做2组、分别记录。','两侧各做相同组数，次数一致时填一次。').replace('左右分别记录。','两侧次数一致时填一次。'))}</p>${exerciseDemoHTML(exerciseId)}</details>
       <div class="row quick-set-actions">
+        <button class="inline" id="quickStop" type="button">出现不适，停止训练</button>
         ${index?'<button class="inline" id="quickSetBack" type="button">返回上一组</button>':''}
         <button class="inline" id="quickSetDetails" type="button">缺器械、跳过或补记组次</button>
         ${clockRunning(session.fields)?'<button class="inline" id="quickFinishTraining" type="button">提前结束训练</button>':''}
@@ -453,6 +563,26 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         $('quickLoad').open=false;$('quickReps').focus();
       };
     }
+    const clearDraft=bindSetControls({session,plan,index,previous,current,log,trialGroup,baseline:target?.weights[1],
+      edit:()=>openQuickSet(sessionId,exerciseId,index-1),
+      undo:()=>{
+        if(save(s=>{
+          const active=entry(s,sessionId),existing=entry(s,id);
+          if(!existing||existing.updated!==log.updated||active?.updated!==session.updated)throw Error('本场记录已更新，请重新打开');
+          const revised=copy(existing.fields.rows);
+          revised[index-1]=blankRows(plan)[index-1];
+          writeEntry(s,id,'exercise',{rows:revised});
+        },{requireCurrentAccountCache:true})!==false)openQuickSet(sessionId,exerciseId,index-1);
+      },
+      stop:()=>{
+        if(!confirm('记录本场有不适并停止？已提交的组次会保留。'))return;
+        if(save(s=>{
+          if(entry(s,sessionId)?.updated!==session.updated)throw Error('本场已变化，请重新打开');
+          writeEntry(s,sessionId,'session',{pain:'yes'});
+          endSessionClock(s,sessionId);
+        },{requireCurrentAccountCache:true})!==false){clearDraft();renderPlan();openSession(sessionId);}
+      }
+    });
     form.onsubmit=event=>{
       event.preventDefault();
       if(!form.isConnected)return;
@@ -461,9 +591,12 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       const right=different?$('quickRight').value.trim():reps;
       const weightInput=$('quickWeight');
       const rawWeight=weightInput?.value.trim().replace(',','.')||'';
+      const restInput=$('quickRest'),rest=restInput?.value.trim();
       const validCount=v=>/^\d{1,3}$/.test(v)&&Number(v)<=600;
       const issues=!validCount(reps)&&!(different&&reps===''&&validCount(right))?['次数请填写 0–600 的整数',$('quickReps')]:
         different&&right!==''&&!validCount(right)?['右侧次数请填写 0–600 的整数',$('quickRight')]:
+        rest&&!validCount(rest)?['实际休息请填写 0–600 的整数',restInput]:
+        trialGroup&&weightInput&&!rawWeight&&(Number(reps)>0||Number(right)>0)?['请填写本组实际重量',weightInput]:
         rawWeight&&readKg(rawWeight)===null?['重量请填写大于 0 且不超过 1000 的公斤数',weightInput]:null;
       if(issues){
         const [message,field]=issues;
@@ -486,8 +619,10 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         if(weightInput&&rawWeight)updated[index].load=Number(rawWeight)===weight?load:'单只 '+Number(rawWeight)+' kg';
         else updated[index].load=weightInput?selectedSetup:load;
         updated[index].variant=actualVariant;
-        if(weighted)updated[index].quality=form.querySelector('[data-field=quality]').value;
-        if(lastGroup)updated[index].rir=form.querySelector('[data-field=rir]').value;
+        if(!lastGroup&&!hasActual(current))updated[index].restStartedAt=Date.now();
+        updated[index].quality=form.querySelector('[data-field=quality]').value;
+        if(showEffort)recordEffort(updated[index],form.querySelector('[data-field=rir]').value);
+        if(restInput)updated[index].rest=rest===''?null:Number(rest);
         writeEntry(s,id,'exercise',{sessionId,exerciseId,rows:updated});
         if(finishesClock){
           const pending=nextExercise(currentPlan(trial(),latestSession),latestSession,s)?.pending;
@@ -495,7 +630,11 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         }
       },{requireCurrentAccountCache:true});
       if(result===false)return;
+      clearDraft();
       const updatedSession=entry(state(),sessionId);
+      if(form.querySelector('[data-field=quality]').value==='pain'){
+        openSession(sessionId);notify('已记录不适，先停止相关动作并核对反馈');return;
+      }
       const next=nextExercise(currentPlan(trial(),updatedSession),updatedSession);
       if(next?.pending>=0)openQuickSet(sessionId,next.exercise.id,next.pending);
       else{
@@ -508,15 +647,19 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     const se=entry(state(),sessionId),plan=se?.fields.plan.find(e=>e.id===exerciseId);if(!plan)return;
     if(plan.paused){notify('此场次该动作已暂停；请在调整后续训练安排中确认恢复');return;}
     const id=exerciseEntryId(sessionId,exerciseId),f=entry(state(),id)?.fields||{},rows=f.rows||blankRows(plan);
-    const rowHTML=(r,i)=>`<fieldset class="set-card"><legend>第${i+1}组${i>=plan.sets?' · 额外一组／同组分段':''}</legend><label class="journal-field">阻力规格／握距<input class="text-input" data-row="${i}" data-key="load" maxlength="200" value="${esc(r.load)}"></label><div class="journal-columns">${plan.sides?`<label>左侧次数<input class="text-input" data-row="${i}" data-key="left" type="number" min="0" max="600" step="1" value="${r.left??''}"></label><label>右侧次数<input class="text-input" data-row="${i}" data-key="right" type="number" min="0" max="600" step="1" value="${r.right??''}"></label>`:`<label>实际次数<input class="text-input" data-row="${i}" data-key="reps" type="number" min="0" max="600" step="1" value="${r.reps??''}"></label>`}<label>还能规范做几次<select class="text-input" data-row="${i}" data-key="rir"><option value="">未填写</option>${Object.entries(LABELS.rir).map(([v,t])=>`<option value="${v}" ${r.rir===v?'selected':''}>${t}</option>`).join('')}</select></label></div><details><summary>版本、休息与动作质量</summary><label class="journal-field">实际动作版本<input class="text-input" data-row="${i}" data-key="variant" maxlength="200" value="${esc(r.variant)}"></label><label class="journal-field">组间休息（秒）<input class="text-input" data-row="${i}" data-key="rest" type="number" min="0" max="600" step="1" value="${r.rest??''}"></label><label class="journal-field">动作质量<select class="text-input" data-row="${i}" data-key="quality"><option value="">未填写</option>${Object.entries(LABELS.quality).map(([v,t])=>`<option value="${v}" ${r.quality===v?'selected':''}>${t}</option>`).join('')}</select></label></details></fieldset>`;
+    const rowHTML=(r,i)=>`<fieldset class="set-card"><legend>第${i+1}组${i>=plan.sets?' · 额外一组／同组分段':''}</legend>${plan.setCues?.[i]?`<p class="hint">${esc(plan.setCues[i])}</p>`:''}${se.fields.setTrial?.exerciseId===exerciseId&&i<2?`<p class="hint">本组计划 · ${se.fields.setTrial.weights[i]===null?'现场选择可用加重档':se.fields.setTrial.weights[i]+' kg／只'}${i===0&&se.fields.setTrial.cue?' · '+esc(se.fields.setTrial.cue):''}</p>`:''}<label class="journal-field">阻力规格／握距<input class="text-input" data-row="${i}" data-key="load" maxlength="200" value="${esc(r.load)}"></label><div class="journal-columns">${plan.sides?`<label>左侧次数<input class="text-input" data-row="${i}" data-key="left" type="number" min="0" max="600" step="1" value="${r.left??''}"></label><label>右侧次数<input class="text-input" data-row="${i}" data-key="right" type="number" min="0" max="600" step="1" value="${r.right??''}"></label>`:`<label>实际次数<input class="text-input" data-row="${i}" data-key="reps" type="number" min="0" max="600" step="1" value="${r.reps??''}"></label>`}<label>还能规范做几次<select class="text-input" data-row="${i}" data-key="rir">${effortOptions(r,Boolean(plan.setCues?.[i]||se.fields.setTrial?.exerciseId===exerciseId))}</select></label></div><details><summary>版本、休息与动作质量</summary><label class="journal-field">实际动作版本<input class="text-input" data-row="${i}" data-key="variant" maxlength="200" value="${esc(r.variant)}"></label><label class="journal-field">组间休息（秒）<input class="text-input" data-row="${i}" data-key="rest" type="number" min="0" max="600" step="1" value="${r.rest??''}"></label><label class="journal-field">动作质量<select class="text-input" data-row="${i}" data-key="quality"><option value="">未填写</option>${Object.entries(LABELS.quality).map(([v,t])=>`<option value="${v}" ${r.quality===v?'selected':''}>${t}</option>`).join('')}</select></label></details></fieldset>`;
     const demonstration=exerciseDemoHTML(exerciseId);
-    modal(plan.name,`<p class="muted">${se.fields.date} · 当时目标 ${plan.sets}组 × ${plan.sides?'每侧':''}${plan.min}–${plan.max}次 · 休息${plan.rest}秒左右</p><details class="exercise-help"><summary>${demonstration?'动作示范与填写说明':'动作要点与填写说明'}</summary><p>${esc(plan.cue)}</p>${demonstration}<p>空白是未填，0是实际做了0次。余力估不准选“不确定”。同组换版本时另加一行并注明分段。</p></details><div id="trialSetRows">${rows.map(rowHTML).join('')}</div><button class="inline" id="addSetRow">＋ 添加一行：额外组或同组换版本</button><details><summary>例外与补充${exerciseOutcome(plan,f)?' · '+esc(label('exerciseStatus',exerciseOutcome(plan,f))):''}</summary>${select('exerciseStatus','这个动作的完成情况',f.exerciseStatus,'exerciseStatus')}${area('notes','动作问题／分段说明／未完成原因',f.notes)}</details><button class="inline" id="backSession">返回训练后反馈／次日恢复</button><button class="btn" id="journalDone">完成本次填写</button>`,'逐组实际记录');
+    modal(plan.name,`<p class="muted">${se.fields.date} · 当时目标 ${plan.sets}组 × ${plan.sides?'每侧':''}${plan.min}–${plan.max}次 · 休息${plan.restTarget??plan.rest}秒左右</p><details class="exercise-help"><summary>${demonstration?'动作示范与填写说明':'动作要点与填写说明'}</summary><p>${esc(plan.cue)}</p>${demonstration}<p>空白是未填，0是实际做了0次。余力估不准选“不确定”。同组换版本时另加一行并注明分段。</p></details><div id="trialSetRows">${rows.map(rowHTML).join('')}</div><button class="inline" id="addSetRow">＋ 添加一行：额外组或同组换版本</button><details><summary>例外与补充${exerciseOutcome(plan,f)?' · '+esc(label('exerciseStatus',exerciseOutcome(plan,f))):''}</summary>${select('exerciseStatus','这个动作的完成情况',f.exerciseStatus,'exerciseStatus')}${area('notes','动作问题／分段说明／未完成原因',f.notes)}</details><button class="inline" id="backSession">返回训练后反馈／次日恢复</button><button class="btn" id="journalDone">完成本次填写</button>`,'逐组实际记录');
     bindExerciseDemo($('exerciseDialog'),exerciseId);
     bindFields(id,'exercise',{sessionId,exerciseId,rows:copy(rows)});$('backSession').onclick=()=>openSession(sessionId);
     $('dialogContent').querySelectorAll('[data-row]').forEach(el=>el.oninput=()=>{
       if(!el.checkValidity()){$('journalSave').textContent='输入尚未保存：次数与休息需为0–600的整数。';return;}
       const i=Number(el.dataset.row),k=el.dataset.key,v=el.type==='number'?(el.value===''?null:Number(el.value)):el.value;
-      save(s=>{const current=entry(s,id)?.fields.rows||copy(rows);const next=copy(current);next[i][k]=v;writeEntry(s,id,'exercise',{sessionId,exerciseId,rows:next});});
+      save(s=>{
+        const current=entry(s,id)?.fields.rows||copy(rows),next=copy(current);
+        if(k==='rir')recordEffort(next[i],v);else next[i][k]=v;
+        writeEntry(s,id,'exercise',{sessionId,exerciseId,rows:next});
+      });
     });
     $('addSetRow').onclick=()=>{const current=entry(state(),id)?.fields.rows||rows;if(current.length>=20){notify('最多20行，请在备注补充');return;}if(save(s=>writeEntry(s,id,'exercise',{sessionId,exerciseId,rows:[...copy(current),blankRows({...plan,sets:1})[0]]}))!==false)openExercise(sessionId,exerciseId);};
     $('journalDone').onclick=()=>$('exerciseDialog').close();
@@ -536,7 +679,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       <label class="journal-field">选择日期<input class="text-input" type="date" id="journalDate" value="${selectedDate}" max="${today()}"></label>
       <section class="card"><div class="row"><b>${selectedDate}</b><span class="muted">${daily?'已有每日反馈':'每日反馈未填写'}</span></div>
       ${!list.length?'<p class="muted">这一天还没有训练场次。</p>':''}${sleepSection(state(),selectedDate)}
-      ${list.map(e=>`<button class="btn secondary" data-session="${e.id}">训练场次 · ${e.fields.workout?e.fields.workout+' · ':''}${label('status',e.fields.status)} · ${e.fields.recoveryStatus?'已有恢复反馈':'恢复待补'}</button>`).join('')}
+      ${list.map(e=>`<button class="btn secondary" data-session="${e.id}">训练场次 · ${e.fields.workout?e.fields.workout+' · ':''}${label('status',e.fields.status)} · ${e.fields.recoveryStatus||e.fields.setTrialRecovery?'已有恢复反馈':'恢复待补'}</button>`).join('')}
       <button class="btn" id="editDaily">填写饮食与每日反馈</button>
       ${t&&(!isStrength(t)||selectedDate>=t.start)?'<button class="inline" id="additionalSession">＋ 记录这天的另一次训练</button>':''}</section>
       ${t?`<section class="card"><h3>阶段与每周复盘</h3><p class="muted">三日力量阶段按所选日期所在周汇总；旧试行仍按原阶段导出。补记后可重新生成。</p><select class="text-input" id="reviewTrial">${Object.values(state().journal.trials).sort((a,b)=>b.created.localeCompare(a.created)).map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>${x.start} — ${isStrength(x)?'三日力量 · 持续':x.end}</option>`).join('')}</select><button class="btn secondary" id="reviewTrialButton">查看／导出阶段复盘</button></section>`:''}
@@ -557,10 +700,15 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     if(strength&&q.totalDays===0){notify('所选日期早于阶段开始，请选择开始后的日期，或切换到原试行阶段');return;}
     const text=trialMarkdown(state(),id,asOf),title=strength?'三日力量训练周复盘':'两周试行复盘';
     const missing=Array.from({length:q.totalDays},(_,i)=>plusDays(q.from,i)).filter(d=>!q.days.some(e=>e.fields.date===d));
-    const feedback=q.list.filter(e=>!e.fields.pain||!e.fields.recoveryStatus);
-    const discomfort=q.list.filter(se=>se.fields.pain==='yes'||String(se.fields.painNotes||'').trim()||se.fields.recoveryStatus==='affected'||sessionExercises(state(),se).some(({log})=>log?.fields.rows?.some(r=>r.quality==='pain')));
+    const feedback=q.list.filter(e=>!e.fields.pain||(!e.fields.recoveryStatus&&!e.fields.setTrialRecovery));
+    const discomfort=q.list.filter(se=>se.fields.pain==='yes'||se.fields.setTrialRecovery?.status==='discomfort'||String(se.fields.painNotes||'').trim()||se.fields.recoveryStatus==='affected'||sessionExercises(state(),se).some(({log})=>log?.fields.rows?.some(r=>r.quality==='pain')));
     const discomfortNotice=discomfort.length?`<p class="warning">待优先复核的不适记录：${discomfort.map(se=>esc(se.fields.date)+(se.fields.workout?' · '+esc(se.fields.workout):'')).join('、')}。请核对逐场不适与动作记录。</p>`:'';
-    const sessionRecords=`${q.list.length?q.list.map(se=>`<details><summary>${esc(se.fields.date)}${se.fields.workout?' · '+esc(se.fields.workout):''} · ${label('status',se.fields.status)}</summary><p>正课 ${sessionMinutes(se.fields)??'未填写'}${sessionMinutes(se.fields)==null?'':' 分钟'} · 疼痛：${label('pain',se.fields.pain)} · 恢复：${label('recovery',se.fields.recoveryStatus)}</p>${se.fields.painNotes?`<p>不适说明：${esc(se.fields.painNotes)}</p>`:''}${se.fields.recoveryNotes?`<p>恢复补充：${esc(se.fields.recoveryNotes)}</p>`:''}${se.fields.reason?`<p>未完成原因：${esc(se.fields.reason)}</p>`:''}${sessionExercises(state(),se).map(({plan,log})=>`<p><b>${esc(plan.name)}</b><br>${log?.fields.rows?.length?log.fields.rows.map((r,i)=>`第${i+1}组：${plan.sides?'左 '+(r.left??'未填')+'／右 '+(r.right??'未填'):(r.reps??'未填')} 次 · ${esc(r.load||'负重未填')} · ${esc(r.variant||'版本未填')} · ${label('rir',r.rir)} · ${label('quality',r.quality)}`).join('<br>'):'次数未填写'}${log?.fields.notes?'<br>补充：'+esc(log.fields.notes):''}</p>`).join('')}${se.fields.notes?`<p>${esc(se.fields.notes)}</p>`:''}</details>`).join(''):'<p>尚未记录训练场次。</p>'}`;
+    const attempts=q.list.map(se=>({id:se.id,summary:setTrialSummary(state(),se)})).filter(x=>x.summary);
+    const trialReview=attempts.length?`<section id="reviewSetTrials"><h3>逐组试重与次日反馈</h3>
+      ${attempts.map(({id,summary})=>`<div class="log"><b>${esc(summary.title)}</b>
+        <ul>${summary.groups.map(group=>`<li>${esc(group)}</li>`).join('')}</ul><p>次日反应：${esc(summary.feedback)}</p>
+        ${summary.recorded&&entry(state(),id).fields.date<today()?`<button type="button" class="inline" data-review-attempt="${id}">补记或修改反馈</button>`:''}</div>`).join('')}</section>`:'';
+    const sessionRecords=`${q.list.length?q.list.map(se=>`<details><summary>${esc(se.fields.date)}${se.fields.workout?' · '+esc(se.fields.workout):''} · ${label('status',se.fields.status)}</summary><p>正课 ${sessionMinutes(se.fields)??'未填写'}${sessionMinutes(se.fields)==null?'':' 分钟'} · 疼痛：${label('pain',se.fields.pain)} · 恢复：${label('recovery',se.fields.recoveryStatus)}</p>${se.fields.painNotes?`<p>不适说明：${esc(se.fields.painNotes)}</p>`:''}${se.fields.recoveryNotes?`<p>恢复补充：${esc(se.fields.recoveryNotes)}</p>`:''}${se.fields.reason?`<p>未完成原因：${esc(se.fields.reason)}</p>`:''}${sessionExercises(state(),se).map(({plan,log})=>`<p><b>${esc(plan.name)}</b><br>${log?.fields.rows?.length?log.fields.rows.map((r,i)=>`第${i+1}组：${plan.sides?'左 '+(r.left??'未填')+'／右 '+(r.right??'未填'):(r.reps??'未填')} 次 · ${esc(r.load||'负重未填')} · ${esc(r.variant||'版本未填')} · ${setEffort(r)} · ${label('quality',r.quality)}`).join('<br>'):'次数未填写'}${log?.fields.notes?'<br>补充：'+esc(log.fields.notes):''}</p>`).join('')}${se.fields.notes?`<p>${esc(se.fields.notes)}</p>`:''}</details>`).join(''):'<p>尚未记录训练场次。</p>'}`;
     const dailyRecords=`<p>有每日记录 ${q.days.length} 天，其中导入睡眠 ${q.days.filter(d=>d.fields.samsungSleep||d.fields.healthConnectSleep||d.fields.healthConnectSleepParts).length} 天。</p>${q.days.length?`<details><summary>查看每日反馈</summary>${q.days.map(d=>`<div class="log"><b>${d.fields.date}</b>${esc(d.fields.typicalDietNote||"")}${sleepSection(state(),d.fields.date)}<p>精神：${label('energy',d.fields.energy)} · 饥饿：${label('hunger',d.fields.hunger)} · 睡眠：${label('sleep',d.fields.sleepQuality)}</p><p>${['breakfast','lunch','dinner'].map((key,i)=>`${['早餐','午餐','晚餐'][i]}：${esc(d.fields[key]||'内容未填写')} · 实际食用：${label('mealAmount',d.fields[key+'Amount'])}${d.fields[key+'Note']?' · '+esc(d.fields[key+'Note']):''}`).join('<br>')}</p>${d.fields.snackAmount||d.fields.snackNote?`<p>加餐：${esc(d.fields.snackNote||'内容未填写')} · 实际食用：${label('mealAmount',d.fields.snackAmount)}</p>`:''}${d.fields.foodNotes?`<p>份量补充：${esc(d.fields.foodNotes)}</p>`:''}${d.fields.notes?`<p>${esc(d.fields.notes)}</p>`:''}</div>`).join('')}</details>`:''}`;
     const summary=`<section id="reviewSummary">
       <div class="review-date">
@@ -579,6 +727,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
       </div>
       ${strength?`<p>典型饮食日 · ${dietDay(asOf)?esc(dietDay(asOf))+" 已打卡":(weekStart(asOf)===weekStart(today())?"本周待打卡":"本周未打卡")}</p>`:""}
       ${discomfortNotice}
+      ${trialReview}
       ${strength&&mealOwner()!=='guest'?'<details id="reviewActivity" class="training-disclosure"><summary>活动消耗</summary><div data-activity-content></div></details>':''}
       ${strength&&id===trial()?.id&&asOf===today()?'<button type="button" class="inline" id="reviewLoads">查看近 14 天负重建议</button>':''}
       <details id="reviewSessions" class="training-disclosure"><summary>${journalIcon('recovery')}逐场记录与反馈 ${journalIcon('down')}</summary>${sessionRecords}</details>
@@ -587,6 +736,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     </section>`;
     modal(title,`${summary}<button class="btn secondary review-export" id="downloadTrialPhotos">${journalIcon('download')}导出复盘＋照片 ZIP</button><details id="reviewDetails"><summary>文字导出与完整原文</summary><button class="btn secondary" id="downloadTrial">仅导出文字 Markdown</button><button class="btn secondary" id="copyTrial">复制复盘全文</button><pre class="review-preview">${esc(text)}</pre></details>`,'训练复盘');
     $('journalSave').hidden=true;
+    $('dialogContent').querySelectorAll('[data-review-attempt]').forEach(button=>button.onclick=()=>openTrialRecovery(button.dataset.reviewAttempt));
     if($('reviewLoads'))$('reviewLoads').onclick=openAdjust;
     if($('reviewActivity'))bindActivityReview($('reviewActivity'),q);
     const datePicker=$('dialogContent').querySelector('[data-field=reviewDate]');
@@ -645,6 +795,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
   function openAdjust(){
     const t=trial();if(!t)return;
     const strength=isStrength(t);
+    const pending=pendingSetTrial(state(),t);
     const adviceAt=(i,kg)=>loadAdvice(state(),t,t.plan[i],today(),kg);
     const suggestions=strength?t.plan.map((_,i)=>adviceAt(i)):[];
     modal('调整后续训练安排',`<form id="adjustTrialForm">
@@ -664,12 +815,42 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         </div>
         ${input(i+'-variant','动作版本',p.variant)}
         ${input(i+'-load','阻力／握距',p.load)}
+        ${strength?`<details><summary>逐组提示与休息</summary>
+          ${input(i+'-cue1','第 1 组提示',p.setCues?.[0])}
+          ${input(i+'-cue2','第 2 组提示',p.setCues?.[1])}
+          ${input(i+'-restTarget','组间目标休息（秒）',p.restTarget,'number')}
+        </details>`:''}
       </details>`).join('')}
+      ${strength?`<details>
+        <summary>一次性逐组试重</summary>
+        ${pending?`<p class="hint">已安排下次 ${pending.workout} 场 · ${esc(t.plan.find(e=>e.id===pending.exerciseId).name)}</p>`:''}
+        <label class="journal-field">下次训练<select class="text-input" data-field="trialWorkout">
+          <option value="">${pending?'保留已有安排':'选择要试重的动作表'}</option>
+          ${Object.keys(WORKOUTS).map(workout=>`<option value="${workout}">${workout} 场</option>`).join('')}
+          ${pending?'<option value="cancel">取消已排试重</option>':''}
+        </select></label>
+        <div id="setTrialFields" hidden>
+          <label class="journal-field">动作<select class="text-input" data-field="trialExercise"></select></label>
+          ${input('trialFirst','第 1 组计划重量（kg，可在现场填写）','','text','inputmode="decimal"')}
+          ${input('trialSecond','第 2 组计划重量（kg）','','text','inputmode="decimal"')}
+          ${input('trialCue','第 1 组要求（可选）','')}
+        </div>
+      </details>`:''}
       ${area('reason','本次调整原因（必填）','')}
       <button class="btn" type="submit">预览改动</button>
     </form><section id="adjustPreview" hidden></section>`,'预览后确认 · 历史保留');
     const dialog=$('exerciseDialog'),form=$('adjustTrialForm'),preview=$('adjustPreview'),status=$('journalSave');
     const value=k=>form.querySelector(`[data-field="${k}"]`).value;
+    if(strength){
+      const workshop=form.querySelector('[data-field=trialWorkout]');
+      const exercises=form.querySelector('[data-field=trialExercise]');
+      workshop.onchange=()=>{
+        const workout=WORKOUTS[workshop.value];
+        $('setTrialFields').hidden=!workout;
+        exercises.innerHTML=workout?t.plan.filter(e=>workout.ids.includes(e.id)&&setTrialExercises.includes(e.id))
+          .map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join(''):'';
+      };
+    }
     // Single-line inputs can strip line breaks from older plan text.
     const initialText=t.plan.map((_,i)=>({
       pauseReason:value(i+'-pauseReason'),variant:value(i+'-variant'),load:value(i+'-load')
@@ -706,7 +887,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         if(JSON.stringify(evaluate().target)!==JSON.stringify(target))throw Error('负重建议依据已变化，请关闭后重新核对。');
       }
     };
-    const display=v=>typeof v==='boolean'?(v?'暂停':'继续训练'):esc(v===''?'未填写':v);
+    const display=v=>typeof v==='boolean'?(v?'暂停':'继续训练'):esc(v===undefined||v===''?'未填写':v);
     status.textContent='先预览改动，再确认保存。';
     form.onsubmit=ev=>{
       ev.preventDefault();
@@ -725,17 +906,48 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
             ['min','次数下限',p.min,Number(value(i+'-min'))],
             ['max','次数上限',p.max,Number(value(i+'-max'))],
             ['variant','动作版本',p.variant,editedText(i,'variant',p.variant)],
-            ['load','阻力／握距',p.load,editedText(i,'load',p.load)]
+            ['load','阻力／握距',p.load,editedText(i,'load',p.load)],
+            ...(strength?[['restTarget','组间目标休息（秒）',p.restTarget,value(i+'-restTarget')===''?undefined:Number(value(i+'-restTarget'))]]:[])
           ];
           for(const [key,label,before,after] of fields){
             if(before===after)continue;
-            next[key]=after;
-            rows.push(`<li>${label}：${display(before)} → ${display(after)}</li>`);
+            if(after===undefined)delete next[key];else next[key]=after;
+            const originalRest=p.restMax?`${p.rest}–${p.restMax}`:p.rest;
+            const prior=key==='restTarget'?before??originalRest:before;
+            const target=key==='restTarget'?after??originalRest:after;
+            rows.push(`<li>${label}：${display(prior)} → ${display(target)}</li>`);
+          }
+          if(strength){
+            const cues=[value(i+'-cue1').trim(),value(i+'-cue2').trim()];
+            while(cues.length&&!cues.at(-1))cues.pop();
+            if(JSON.stringify(cues)!==JSON.stringify(p.setCues??[])){
+              if(cues.length)next.setCues=cues;else delete next.setCues;
+              for(let i=0;i<2;i++)if((p.setCues?.[i]??'')!==(cues[i]??'')){
+                rows.push(`<li>第 ${i+1} 组提示：${display(p.setCues?.[i]??'')} → ${display(cues[i]??'')}</li>`);
+              }
+            }
           }
           if(rows.length)changes.push(`<div class="log"><strong>${esc(p.name)}</strong><ul>${rows.join('')}</ul></div>`);
           return next;
         });
         validatePlan(plan);
+        let setTrial;
+        const workout=strength?value('trialWorkout'):'';
+        if(workout==='cancel'){
+          setTrial=null;
+          changes.unshift('<p class="log">取消当前已排的一次性试重</p>');
+        }else if(workout){
+          const weight=key=>{
+            const raw=value(key).trim().replace(',','.');
+            return raw===''?null:/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)?Number(raw):NaN;
+          };
+          setTrial={id:crypto.randomUUID(),from:today(),workout,exerciseId:value('trialExercise'),
+            weights:[weight('trialFirst'),weight('trialSecond')],cue:value('trialCue').trim()};
+          validateSetTrial(setTrial,plan);
+          changes.unshift(`<div class="log" id="setTrialPreview"><strong>下次 ${workout} 场 · ${esc(plan.find(e=>e.id===setTrial.exerciseId).name)}</strong>
+            <p>第 1 组 · ${setTrial.weights[0]===null?'现场选择可用加重档':setTrial.weights[0]+' kg'}${setTrial.cue?' · '+esc(setTrial.cue):''}</p>
+            <p>第 2 组 · ${setTrial.weights[1]} kg</p></div>`);
+        }
         if(!changes.length)throw Error('没有需要保存的改动');
         preview.innerHTML=`<h3 id="adjustPreviewTitle" tabindex="-1">核对后续改动</h3>
           ${changes.join('')}
@@ -758,7 +970,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         confirm.onclick=()=>{
           if(!dialog.open||preview.hidden||!confirm.isConnected||confirm.disabled)return;
           confirm.disabled=true;
-          if(save(s=>{checkContext();changePlan(s,plan,reason);},{requireCurrentAccountCache:true})===false){
+          if(save(s=>{checkContext();changePlan(s,plan,reason,{setTrial});},{requireCurrentAccountCache:true})===false){
             confirm.disabled=false;
             return;
           }
