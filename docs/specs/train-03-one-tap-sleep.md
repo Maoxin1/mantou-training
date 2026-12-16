@@ -12,6 +12,8 @@
 
 构建使用 JDK 17、Android SDK 36、build-tools 35.0.0，运行最低版本 Android 14。
 
+0.3 版手机小工具支持从 `https://train.bymantou.com` 和原正式地址 `https://mantou-training-offline.vercel.app` 发起睡眠导入。加密结果回到发起请求的原站点，由该站点正在使用的账号或访客空间接收。预览构建仍只接受自己的预览地址。覆盖安装个人版本时，构建参数 `-SigningKeystore` 指定上一版使用的本机签名文件，以保留系统权限与活动消耗配对。
+
 ```powershell
 ./android/sleep-bridge/build.ps1 -Sdk <AndroidSDK> -Jdk <JDK17> -Origin <精确的HTTPS训练卡地址>
 node --test tests/one-tap-sleep.test.mjs

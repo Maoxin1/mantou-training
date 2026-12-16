@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
   private final JSONArray records = new JSONArray();
   private TextView status;
   private EditText pairingInput;
-  private String ticket, key;
+  private String ticket, key, returnOrigin;
   private LocalDate from, through;
   private TimeInstantRangeFilter range;
   private int generation;
@@ -103,7 +103,8 @@ public final class MainActivity extends Activity {
         !"mantou-sleep://import/sleep".equals(uri.toString())) return;
     ticket = intent.getStringExtra("ticket");
     key = intent.getStringExtra("key");
-    if (!BuildOrigin.URL.equals(intent.getStringExtra("site")) ||
+    returnOrigin = TrainingOrigin.returnOrigin(BuildOrigin.URL, intent.getStringExtra("site"));
+    if (returnOrigin == null ||
         ticket == null || !ticket.matches("[A-Za-z0-9_-]{22}") ||
         key == null || !key.matches("[A-Za-z0-9_-]{43}")) {
       status.setText("此导入请求不适用于当前安装的睡眠小工具。请从匹配的训练卡地址重试。");
@@ -283,7 +284,7 @@ public final class MainActivity extends Activity {
         return;
       }
       key = null;
-      openChrome(BuildOrigin.URL + "/#mantou-sleep=" + sealed);
+      openChrome(returnOrigin + "/#mantou-sleep=" + sealed);
     } catch (Exception error) {
       key = null;
       status.setText("无法返回睡眠结果，请回训练卡重试。");
