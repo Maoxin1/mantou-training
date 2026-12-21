@@ -317,3 +317,12 @@ h1, h2, .training-hero h2 {
   color: #8f371e;
   border-color: #e6baa8;
 }
+
+.muscle-map{display:flex;align-items:center;gap:12px;padding:12px;margin:10px 0;background:#f5f8f7;color:#183335;border-radius:14px;text-align:left;font-size:15px;line-height:1.5}
+.muscle-map svg{width:45%;max-width:190px;height:auto;flex:none}
+.muscle-map p{margin:6px 0;color:#183335}
+.muscle-map b{color:#ac4016}
+.muscle-map em{color:#146193;font-style:normal;font-weight:bold}
+body.atlas-page{display:block;overflow:auto;height:auto;padding:16px;background:white;color:#183335}
+.atlas-page main{max-width:1200px;margin:auto;padding:0;display:block}
+#muscleAtlas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:12px}

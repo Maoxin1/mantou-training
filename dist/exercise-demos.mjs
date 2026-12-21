@@ -1,3 +1,4 @@
+import {muscleMap} from './muscles.mjs';
 const demos={
   dbrow:{
     title:'扶大腿单臂划船',
@@ -220,7 +221,7 @@ export function exerciseDemoHTML(id){
   const demo=demos[id];
   return `<section class="exercise-demo" aria-label="${demo.title}示意">
     <h3>${demo.title}${demo.variant?`<span>${demo.variant}</span>`:''}</h3>
-    <div class="exercise-demo-poses">
+    ${muscleMap(id)}<div class="exercise-demo-poses">
       ${demo.phases.map(phase=>`<figure><canvas width="304" height="248" aria-hidden="true"></canvas><figcaption>${phase}</figcaption></figure>`).join('')}
     </div>
     ${demo.animated?`<figure class="exercise-demo-player" hidden>
