@@ -18,12 +18,9 @@ try{
   await page.evaluate(()=>{const el=document.createElement('script');el.textContent='window.injectedMarker=true';document.body.append(el);});
   assert.equal(await page.evaluate(()=>window.injectedMarker),undefined,'inline injection is blocked by actual HTTP CSP');
   await page.click('#startStrength');await page.click('#confirmStrength');
-  await page.click('#dietTask');
-  await page.fill('#dietNote','早餐鸡蛋，午餐鱼饭，晚餐豆腐青菜。');
-  await page.click('#dietSubmit');
-  assert.match(await page.locator('#dietTask').innerText(),/已完成/);
-  await page.click('#dietTask');
-  assert.match(await page.locator('#dietNote').inputValue(),/晚餐豆腐/);
+  assert.equal(await page.locator('#dietTask').count(),0);
+  await page.click('#muscleGuide');
+  assert.equal(await page.locator('.muscle-map svg').count(),9);
   await close();
   await page.selectOption('#strengthWorkout','A');
   await page.click('#sessionActions > summary');

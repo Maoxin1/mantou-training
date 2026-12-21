@@ -1,3 +1,4 @@
+import {atlas} from './muscles.mjs';
 import {strengthViews,trialVerdict,movementHistory} from './strength-review.mjs';
 import {bindSetControls} from './set-controls.mjs';
 import {countedGroups,journalIcon,planCard} from './journal-cards.mjs';
@@ -247,8 +248,7 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
         <button class="btn secondary" id="quickReview">${journalIcon('review')}${strength?'本周复盘':'阶段复盘'}</button>
       </div>`:''}
     ${strength?'<button type="button" class="btn secondary" id="fourWeeks">四周复盘 · 动作与身体趋势</button>':''}
-    ${strength?'<button type="button" class="inline" id="exerciseDemos">动作示范</button>':''}
-    ${strength?`<button class="btn secondary" id="dietTask">每周必打卡 · 典型饮食日 · ${dietDay(today())?"已完成":"待完成"}</button>`:""}
+    ${strength?'<button type="button" class="inline" id="exerciseDemos">动作示范</button><button type="button" class="inline" id="muscleGuide">肌群图鉴</button>':''}
     <details id="planDetails" class="training-disclosure training-plan-details" ${detailsOpen?'open':''}>
     <summary>计划说明与历史 ${journalIcon('down')}</summary>
     <p>${strength?'周一 A · 周三 B · 周五 C':'周二、周四全身训练'} · 周末一次羽毛球。可按恢复情况顺延。</p>
@@ -259,9 +259,9 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     </div></div>`;
     if($('startTrial'))$('startTrial').onclick=openStart;
     if($('startStrength'))$('startStrength').onclick=openStrength;
-    if(strength)$('dietTask').onclick=()=>openDietTask(dietDay(today())||today());
     if(strength){
       $('exerciseDemos').onclick=openExerciseDemos;
+      $('muscleGuide').onclick=()=>modal('肌群图鉴','<p>橙色主练，蓝色协同。图鉴含备选动作，以当日计划为准。</p>'+atlas());
       $('weeklyProposals').onclick=views.proposalDialog;
       $('fourWeeks').onclick=()=>views.review();
       $('main').querySelectorAll('[data-workout]').forEach(b=>b.onclick=()=>{
@@ -297,25 +297,6 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
     if(se){$('sessionFeedback').onclick=()=>openSession(se.id);$('newSession').onclick=()=>guard(()=>openNewStrengthSession());}
     $('legacyPlan').onclick=()=>{planMode=true;renderPlan();};
     document.querySelectorAll('[data-journal-exercise]').forEach(b=>b.onclick=()=>guard(()=>{if(!trial()){openStart();return;}const current=getOrCreateSession();openExercise(current.id,b.dataset.journalExercise);}));
-  }
-  function dietDay(date){
-    for(let day=weekStart(date);day<=date;day=plusDays(day,1)){
-      if(entry(state(),'daily:'+day)?.fields.typicalDietNote?.trim())return day;
-    }
-    return '';
-  }
-  function openDietTask(date){
-    const start=weekStart(today());
-    if(!dateOK(date)||date<start||date>today())return;
-    const id='daily:'+date,note=entry(state(),id)?.fields.typicalDietNote||'';
-    modal('每周必打卡 · 典型饮食日',`<label>本周记录日期<input id="dietDate" type="date" min="${start}" max="${today()}" value="${date}"></label><label class="journal-field">这一天吃了什么？<textarea id="dietNote" maxlength="2000" placeholder="早午晚餐、零食和饮料，大致份量即可">${esc(note)}</textarea></label><button class="btn" id="dietSubmit">保存全天记录并打卡</button>`,'饮食记录');
-    $('dietDate').onchange=()=>openDietTask($('dietDate').value);
-    $('dietSubmit').onclick=()=>{
-      const value=$('dietNote').value.trim();
-      if(!value){notify('请先记下这一天的饮食');return;}
-      if(save(s=>writeEntry(s,id,'daily',{date,typicalDietNote:value}))===false)return;
-      $('exerciseDialog').close();renderPlan();
-    };
   }
   function openMeal(date){
     if(!dateOK(date)||date>today()){notify('请选择不晚于今天的有效日期');return;}
@@ -725,7 +706,6 @@ export function mountJournal({getState,transact,restoreRecords,notify,download,l
           <p><strong>${q.partial}</strong> 场部分完成</p>
         </div>
       </div>
-      ${strength?`<p>典型饮食日 · ${dietDay(asOf)?esc(dietDay(asOf))+" 已打卡":(weekStart(asOf)===weekStart(today())?"本周待打卡":"本周未打卡")}</p>`:""}
       ${discomfortNotice}
       ${trialReview}
       ${strength&&mealOwner()!=='guest'?'<details id="reviewActivity" class="training-disclosure"><summary>活动消耗</summary><div data-activity-content></div></details>':''}
