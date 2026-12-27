@@ -72,6 +72,55 @@ try{
     await page.setViewportSize({width,height:840});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   }
+  // All data below lives in an isolated browser profile.
+  await page.evaluate(async()=>{
+    const j=await import('/journal.mjs'),s=(await import('/engine.mjs')).fresh();
+    const tid=j.startTrial(s,{start:'2026-10-05',routine:'strength3-v1'});
+    const previous=j.startSession(s,{date:'2026-10-16',workout:'C'});
+    j.writeEntry(s,previous,'session',{status:'complete'});
+    const t=s.journal.trials[tid];
+    for(const p of t.plan)if(p.id!=='split'){p.paused=true;p.pauseReason='测试暂停';}
+    localStorage.setItem('mantou-training-v1',JSON.stringify(s));
+  });
+  await page.reload();
+  const previousId=Object.keys((await read()).journal.entries)[0];
+  await act('[data-recovery="normal"]');
+  assert.equal((await read()).journal.entries[previousId].fields.recoveryStatus,'normal');
+  await click('beginSession');
+  await page.selectOption('#splitMode','pair');
+  await page.fill('#quickReps','8');
+  await submit();
+  assert.match(await page.textContent('#journalSave'),/实际公斤数/);
+  await page.fill('#splitKg','3.25');
+  await page.reload();await click('beginSession');
+  assert.equal(await page.inputValue('#splitMode'),'pair');
+  assert.equal(await page.inputValue('#splitKg'),'3.25');
+  await submit();
+  assert.equal(await page.inputValue('#splitKg'),'3.25');
+  await page.selectOption('#splitMode','body');
+  await page.fill('#quickReps','9');await submit();
+  await act('[data-pain="no"]');
+  await page.getByText('补记加练 · 仅本场').click();
+  await page.fill('[data-field=extraWork]','附加动作 1 组');
+  await click('journalDone');
+  const result=await page.evaluate(async()=>{
+    const j=await import('/journal.mjs'),s=JSON.parse(localStorage.getItem('mantou-training-v1'));
+    j.validateJournal(s.journal);
+    return {brief:j.weeklyBrief(s),full:j.trialMarkdown(s),load:j.activeTrial(s).plan.find(p=>p.id==='split').load};
+  });
+  assert.match(result.brief,/双手各 3.25 kg × 左8／右8/);
+  assert.match(result.brief,/自重 × 左9／右9/);
+  assert.match(result.brief,/疼痛：无疼痛；恢复：未填写/);
+  assert.match(result.brief,/按计划暂停/);
+  assert.match(result.brief,/附加动作 1 组/);
+  assert.match(result.full,/休息—/);
+  assert.match(result.full,/本场加练/);
+  assert.doesNotMatch(result.full,/休息未填写秒/);
+  assert.doesNotMatch(result.load,/3\.25/);
+  await click('quickReview');
+  await page.locator('#copyBrief').waitFor();
+  await click('closeDialog');
+
   assert.deepEqual(errors,[]);
   console.log('PASS strength flow: choices, snapshots, rest, edit, undo, reload, resume, read-only measurement and review.');
 }finally{await browser?.close();server?.kill();}
