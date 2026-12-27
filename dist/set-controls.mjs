@@ -60,7 +60,7 @@ export function bindSetControls({session,plan,index,previous,current,log,trialGr
     $('quickSetTarget').textContent='本组沿用 '+baseline+' kg · '+(plan.sides?'每侧 ':'')+plan.min+'–'+plan.max+' 次';
   };
   $('quickStop').onclick=stop;
-  const fields=[rep,weight,$('differentSides'),$('quickRight'),rir,quality,rest,$('quickLoadTier')].filter(Boolean);
+  const fields=[rep,weight,$('differentSides'),$('quickRight'),rir,quality,rest,$('quickLoadTier'),$('splitMode'),$('splitKg')].filter(Boolean);
   const fieldKey=el=>el.id||el.dataset.field;
   const store=()=>{
     draft.fields=Object.fromEntries(fields.map(el=>[fieldKey(el),el.type==='checkbox'?el.checked:el.value]));

@@ -96,6 +96,7 @@ export function validateJournal(value){
     if(e.kind==='daily'||e.kind==='session'){if(!dateOK(e.fields.date))throw Error('备份含无效记录日期');}
     if(e.kind==='session'){
       const f=e.fields,t=value.trials[f.trialId];
+      if(f.extraWork!==undefined&&(typeof f.extraWork!=='string'||f.extraWork.length>6000))throw Error('场次加练记录无效');
       if(typeof f.trialId!=='string'||!t)throw Error('备份中的训练缺少试行阶段');
       if(isStrength(t)){
         if(!Object.hasOwn(WORKOUTS,f.workout)||f.date<t.start)throw Error('训练动作表或阶段日期无效');
@@ -299,6 +300,43 @@ function sessionSleepSummary(s,f){
   }
   return f.sleepHours==null?result:result+'；历史手填 '+f.sleepHours+' 小时';
 }
+export function weeklyBrief(s,trialId=activeTrial(s)?.id,asOf=today()){
+  const q=trialSummary(s,trialId,asOf);
+  if(!isStrength(q.trial))return trialMarkdown(s,trialId,asOf);
+  if(!q.totalDays)throw Error('所选日期早于阶段开始');
+  const timed=q.actual.map(se=>sessionMinutes(se.fields)).filter(x=>x!=null);
+  const lines=[`# 三日力量训练周复盘｜${q.from} — ${q.to}`,'',
+    `计划 ${q.planned.length} 场，实录 ${q.actual.length} 场，完成 ${q.complete} 场，部分完成 ${q.partial} 场。`,
+    timed.length?`正课合计 ${Number(timed.reduce((a,b)=>a+b,0).toFixed(1))} 分钟（${timed.length}/${q.actual.length} 场有时长）。`:'正课时长未填写。',
+    '空白不代表无痛或恢复正常。加练单列，不计入计划组数。'];
+  let check=false,missing=false;
+  for(const se of q.list){
+    const f=se.fields,minutes=sessionMinutes(f);
+    const recovery=f.recoveryStatus?label('recovery',f.recoveryStatus):'未填写';
+    const trial=setTrialSummary(s,se);
+    lines.push('',`## ${f.date} ${f.workout} · ${label('status',f.status)}${minutes==null?'':' · '+minutes+' 分钟'}`,
+      `疼痛：${label('pain',f.pain)}；恢复：${recovery}。`);
+    if(trial)lines.push('试重反馈：'+cell(trial.feedback));
+    if(f.pain==='yes'||f.painNotes?.trim()||f.recoveryStatus==='affected'||f.setTrialRecovery?.status==='discomfort')check=true;
+    if(q.actual.includes(se)&&(!f.pain||f.pain==='unknown'||!f.recoveryStatus||f.recoveryStatus==='unknown'))missing=true;
+    for(const {plan,log} of sessionExercises(s,se)){
+      const rows=log?.fields.rows||[];
+      if(rows.some(r=>r.quality==='pain'))check=true;
+      const facts=rows.filter(r=>hasActual(r)||r.quality).map(r=>{
+        const reps=plan.sides?`左${r.left??'—'}／右${r.right??'—'}`:r.reps??'—';
+        const variant=r.variant!==plan.variant?cell(r.variant)+' ':'';
+        return `${variant}${cell(r.load||'负重未填')} × ${reps}（${label('quality',r.quality)}）`;
+      });
+      const fallback=plan.paused?'按计划暂停':label('exerciseStatus',exerciseOutcome(plan,log?.fields));
+      lines.push(`- ${cell(plan.name)}：${facts.join('，')||fallback}${log?.fields.notes?' · '+cell(log.fields.notes):''}`);
+    }
+    for(const [key,title] of [['extraWork','加练'],['painNotes','不适说明'],['recoveryNotes','恢复补充'],['reason','结束原因'],['notes','感受']]){
+      if(f[key]?.trim())lines.push('- '+title+'：'+cell(f[key]));
+    }
+  }
+  lines.push('','## 下次训练前',check?'先核对不适或恢复受影响的记录。':missing?'疼痛或恢复信息不全，先核对。':'结合动作质量与恢复情况决定是否调整。','计划保持原样，调整需本人确认。');
+  return lines.join('\n')+'\n';
+}
 export function trialMarkdown(s,trialId=activeTrial(s)?.id,asOf=today()){
   const q=trialSummary(s,trialId,asOf),t=q.trial,strength=isStrength(t);
   if(strength&&q.totalDays===0)throw Error('所选日期早于阶段开始，请选择开始后的日期，或切换到原试行阶段');
@@ -322,13 +360,13 @@ export function trialMarkdown(s,trialId=activeTrial(s)?.id,asOf=today()){
   for(const rows of groups.values()){
     const first=rows[0];out+=`### ${first.plan.name}｜${cell(first.r.variant)}｜${cell(first.r.load)}\n\n`;
     if(new Set(rows.map(x=>x.se.id)).size<2)out+='仅1场记录，尚无跨场比较。\n\n';
-    for(const {se,plan,r,i}of rows)out+=`- ${se.fields.date}｜场次${se.id}｜第${i+1}行：${plan.sides?`左${number(r.left)}／右${number(r.right)}`:number(r.reps)}次；${setEffort(r)}；${label('quality',r.quality)}；休息${number(r.rest)}秒。\n`;
+    for(const {se,plan,r,i}of rows)out+=`- ${se.fields.date}｜场次${se.id}｜第${i+1}行：${plan.sides?`左${number(r.left)}／右${number(r.right)}`:number(r.reps)}次；${setEffort(r)}；${label('quality',r.quality)}；休息${r.rest!=null?r.rest+'秒':i===0?'—':'未填写'}。\n`;
     out+='\n';
   }
   if(!groups.size)out+='尚无实际动作数据。\n';
   out+='\n## 按日期的原始记录\n\n';
-  for(const se of q.list){const f=se.fields;out+=`### ${f.date}｜${f.workout?f.workout+' · ':''}训练场次 ${se.id}\n\n- 状态：${label('status',f.status)}；实际时间${f.time||'未填写'}；正课${number(sessionMinutes(f))}分钟；${sessionSleepSummary(s,f)}。\n- 疼痛：${label('pain',f.pain)}；位置／说明：${f.painNotes||'未填写'}。\n- 结束或未完成原因：${f.reason||'未填写'}。\n- 训练感受：${f.notes||'未填写'}。\n- 恢复反馈日期：${f.recoveryDate||'未填写'}；${label('recovery',f.recoveryStatus)}；${f.recoveryNotes||'未填写'}。\n- 保存时间：${se.updated}。\n`;
-    for(const {plan,log}of sessionExercises(s,se)){out+=`- ${plan.name}：${label('exerciseStatus',exerciseOutcome(plan,log?.fields))}；${log?.fields.notes||'无补充'}；当时目标${plan.sets}组×${plan.min}–${plan.max}次${plan.sides?'／侧':''}。\n`;}
+  for(const se of q.list){const f=se.fields;out+=`### ${f.date}｜${f.workout?f.workout+' · ':''}训练场次 ${se.id}\n\n- 状态：${label('status',f.status)}；实际时间${f.time||'未填写'}；正课${number(sessionMinutes(f))}分钟；${sessionSleepSummary(s,f)}。\n- 疼痛：${label('pain',f.pain)}；位置／说明：${f.painNotes||'未填写'}。\n- 结束或未完成原因：${f.reason||'未填写'}。\n- 训练感受：${f.notes||'未填写'}。${f.extraWork?.trim()?'\n- 本场加练（单列）：'+cell(f.extraWork):''}\n- 恢复反馈日期：${f.recoveryDate||'未填写'}；${label('recovery',f.recoveryStatus)}；${f.recoveryNotes||'未填写'}。\n- 保存时间：${se.updated}。\n`;
+    for(const {plan,log}of sessionExercises(s,se)){out+=`- ${plan.name}：${plan.paused&&!log?.fields.rows?.some(hasActual)?'按计划暂停':label('exerciseStatus',exerciseOutcome(plan,log?.fields))}；${log?.fields.notes||'无补充'}${plan.paused?'':`；当时目标${plan.sets}组×${plan.min}–${plan.max}次${plan.sides?'／侧':''}`}。\n`;}
     out+='\n';
   }
   for(const d of q.days){const f=d.fields;if(f.typicalDietNote)out+=`- ${f.date} 典型饮食日：${f.typicalDietNote}\n`;if(f.samsungSleep)out+=`- ${f.date} 导入睡眠：${sleepLine(f.samsungSleep)}。\n`;if(f.healthConnectSleep)out+=`- ${f.date} 导入睡眠：${healthConnectLine(f.healthConnectSleep)}。\n`;if(f.healthConnectSleepParts)out+=`- ${f.date} 导入睡眠：${healthConnectPartsLine(f.healthConnectSleepParts)}。\n`;if([f.samsungSleep,f.healthConnectSleep,f.healthConnectSleepParts].filter(Boolean).length>1)out+=' - 当天有多份睡眠记录，需核对。\n';out+=`### ${f.date}｜每日反馈 ${d.id}\n\n- 活动：${label('activity',f.activity)}；羽毛球${number(f.badmintonMinutes)}分钟。\n- 反馈时段：${label('feedbackScope',f.feedbackScope)}；下午饥饿：${label('afternoonHunger',f.afternoonHunger)}；胃肠感受：${label('digestion',f.digestion)}。\n- 饥饿：${label('hunger',f.hunger)}；精神：${label('energy',f.energy)}；睡眠：${label('sleep',f.sleepQuality)}。\n- 早餐：${f.breakfast||'未填写'}；实际食用：${label('mealAmount',f.breakfastAmount)}；补充：${f.breakfastNote||'未填写'}\n- 午餐：${f.lunch||'未填写'}；实际食用：${label('mealAmount',f.lunchAmount)}；补充：${f.lunchNote||'未填写'}\n- 晚餐：${f.dinner||'未填写'}；实际食用：${label('mealAmount',f.dinnerAmount)}；补充：${f.dinnerNote||'未填写'}\n- 加餐：${f.snackNote||'未填写'}；实际食用：${label('mealAmount',f.snackAmount)}\n- 加餐／份量说明：${f.foodNotes||'未填写'}\n- 当日食用成本估算：${number(f.cost)}元；当日采购付款：${number(f.purchase)}元。\n- 咖啡：${f.coffeeProduct||'产品未填写'}；第1杯${f.coffeeTime1||'时间未填'}／${number(f.coffeeGrams1)}克；第2杯${f.coffeeTime2||'时间未填'}／${number(f.coffeeGrams2)}克。\n- 体重${number(f.weight)}kg；腰围${number(f.waist)}cm；胸围${number(f.chest)}cm；左臂围${number(f.leftArm)}cm；右臂围${number(f.rightArm)}cm；测量条件${f.measureNotes||'未填写'}。\n- 自由补充：${f.notes||'未填写'}\n- 保存时间：${d.updated}。\n\n`;}
